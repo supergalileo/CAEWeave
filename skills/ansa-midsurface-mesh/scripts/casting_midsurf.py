@@ -411,6 +411,13 @@ def cast_one(cat, params):
                 base.OutputNastran(filename=nas)
                 log["nas"] = nas
                 log["nas_size"] = os.path.getsize(nas) if os.path.isfile(nas) else 0
+                # This path binds no project material and runs no read-back gate,
+                # so its deck is never solver-ready. Record that instead of
+                # letting a summary imply the part was delivered.
+                log["material_proved"] = False
+                log["solver_ready"] = False
+                log["nas_note"] = ("Casting .nas 未绑定项目材料、未过回读门禁，"
+                                   "不可直接作为 solver 交付")
             except Exception as exc:
                 log["nas_err"] = str(exc)[:120]
     return log

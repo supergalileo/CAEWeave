@@ -11,17 +11,21 @@ read, with the standard library only, so the gate can run after ANSA has exited.
 What it checks (each one is a hard failure unless stated otherwise):
 
     shells        at least one CQUAD4/CTRIA3, each pointing at an existing PSHELL
-    thickness     every PSHELL T finite and > 0
+    thickness     every PSHELL T finite and > 0, and not left on the 1.0 import
+                  placeholder unless an independent estimate corroborates 1.0
     material      every PSHELL MID1..MID4 resolves to MAT1, and all referenced
                   MIDs are the same material (two materials cannot be proved)
     ids           no duplicate GRID / element ids, no element referencing a
                   missing GRID
     geometry      no zero-area shell, no concave ("folded") quad
     edges         min/max edge length against the project gates
-    blocks        disjoint component count against --max-components
+    blocks        disjoint component count against max_components (opt-in cap)
+    islands       no stray body of <=20 elements or <1% of the area (on by
+                  default: an unrestrained island makes the matrix singular)
 
-Notes (not failures): unused nodes, component sizes, actual min/max edge, the
-number of PSHELLs still on the 1.0 placeholder gauge.
+Notes (not failures): unused nodes, component sizes, actual min/max edge, and
+PSHELLs still on 1.0 when the part also carries other gauges (a multi-gauge part
+legitimately contains a 1 mm panel).
 
 Field formats understood: small field (8 chars, continuation with a blank or
 `+` in column 1), large field (`GRID*`, continuation `*`), and comma-separated
@@ -40,6 +44,13 @@ import re
 import sys
 
 SHELL_TAGS = ("CQUAD4", "CTRIA3")
+
+# A free-floating island is a body with no stiffness path to the rest of the
+# part. Two thresholds, both taken from the crash-box scan recorded in SKILL.md
+# (real stray islands were 2-16 elements and far below 1% of the area, while the
+# legitimate blocks of a multi-wall part were 60k-341k mm2).
+ISLAND_ELEMS = 20
+ISLAND_AREA_SHARE = 0.01
 
 # ---------------------------------------------------------------- card reader
 def _fields(body, width):
@@ -261,6 +272,7 @@ def analyse(deck):
         "edges_above_max": 0,
         "components": 0,
         "component_sizes": [],
+        "debris_islands": [],
         "placeholder_gauge": 0,
     }
     if not elems:
@@ -308,10 +320,33 @@ def analyse(deck):
             union(keys[i], keys[(i + 1) % len(keys)])
 
     sizes = collections.Counter()
+    comp_area = collections.Counter()
     for eid, pid, conn in elems:
-        sizes[find(key(conn[0]))] += 1
+        root = find(key(conn[0]))
+        sizes[root] += 1
+        points = [nodes[n] for n in conn if n in nodes]
+        if len(points) >= 3:
+            comp_area[root] += polygon_area(points)
     out["components"] = len(sizes)
     out["component_sizes"] = sorted(sizes.values(), reverse=True)
+
+    # Debris: a stray island is small in *both* senses, so it cannot be a wall of
+    # a multi-wall part. `SKILL.md` records a real 4-block crash box whose blocks
+    # were 60k-341k mm2 - that is a normal part, and a plain "blocks <= 1" cap
+    # would have failed it. A 2-16 element island is what actually makes the
+    # stiffness matrix singular, so that is what is gated by default.
+    total_area = sum(comp_area.values())
+    debris = []
+    if out["components"] > 1:
+        biggest = max(sizes.values())
+        for root, n_elems in sizes.items():
+            if n_elems == biggest:
+                continue
+            share = (comp_area[root] / total_area) if total_area else 0.0
+            if n_elems <= ISLAND_ELEMS or share < ISLAND_AREA_SHARE:
+                debris.append({"elems": int(n_elems), "area_share": round(share, 4)})
+        debris.sort(key=lambda d: d["elems"])
+    out["debris_islands"] = debris
 
     used = set()
     for eid, pid, conn in elems:
@@ -383,10 +418,38 @@ def material_failures(deck, expected=None, rel_tol=1e-9, abs_tol=1e-12):
 
 
 # --------------------------------------------------------------------- gates
+def corroborates_1mm(value, rel=0.02):
+    """Does an independent wall estimate agree that this is a real 1.0 mm gauge?
+
+    A PSHELL sitting on exactly 1.0 is ambiguous: it is either a genuine 1 mm
+    panel or the import placeholder that never got replaced. Thickness alone
+    cannot tell them apart, so the estimate from DetectSolidDescription (or any
+    other independent measurement) decides. No estimate means "cannot prove",
+    which is a failure, not a pass.
+    """
+    if value is None:
+        return False
+    try:
+        return abs(float(value) - 1.0) <= rel
+    except (TypeError, ValueError):
+        return False
+
+
 def validate(path, min_edge_mm=0.0, max_edge_mm=0.0, max_components=0,
              expected_components=0, strict_unused_nodes=False,
-             expected_material=None, rel_tol=1e-9, abs_tol=1e-12):
-    """Run every gate on one deck -> {"ok", "failures", "notes", "mesh"}."""
+             expected_material=None, thickness_estimate=None,
+             allow_debris=False, rel_tol=1e-9, abs_tol=1e-12):
+    """Run every gate on one deck -> {"ok", "failures", "notes", "mesh"}.
+
+    `max_components` is a cap, off by default: a multi-wall part legitimately
+    splits into big blocks. What is on by default is the *island* gate - a small
+    stray body (<=20 elements or <1% of the area) has no stiffness path to the
+    rest of the part and makes the matrix singular. `allow_debris=True` turns
+    that into a note.
+
+    `thickness_estimate` is the independent wall measurement for this part. It
+    is only used to break the T=1.0 tie described in `corroborates_1mm`.
+    """
     result = {"file": path, "ok": False, "failures": [], "notes": [], "mesh": {}}
     if not path or not os.path.isfile(path):
         result["failures"].append("缺 .nas")
@@ -441,16 +504,49 @@ def validate(path, min_edge_mm=0.0, max_edge_mm=0.0, max_components=0,
             fails.append("%d 条边超过 %.2f mm（最长 %.3f mm）"
                          % (above, max_edge_mm, mesh["max_edge"]))
 
-    if max_components and mesh["components"] > max_components:
-        fails.append("网格分成 %d 块（上限 %d）" % (mesh["components"], max_components))
-    if expected_components and mesh["components"] != expected_components:
-        fails.append("网格连通块 %d，期望 %d" % (mesh["components"], expected_components))
+    # An exact expectation outranks the cap: `expected_components=2` has to pass
+    # even though the default cap is 1, otherwise the two gates contradict.
+    if expected_components:
+        if mesh["components"] != expected_components:
+            fails.append("网格连通块 %d，期望 %d"
+                         % (mesh["components"], expected_components))
+    elif max_components and mesh["components"] > max_components:
+        fails.append("网格分成 %d 块（上限 %d）"
+                     % (mesh["components"], max_components))
+
+    # On by default: a stray island is an unrestrained body, whatever the part
+    # looks like. Big blocks are reported, not failed - see ISLAND_ELEMS.
+    if mesh["debris_islands"]:
+        worst = ", ".join("%d 单元/%.1f%% 面积" % (d["elems"], 100 * d["area_share"])
+                          for d in mesh["debris_islands"][:5])
+        if allow_debris:
+            result["notes"].append("%d 个碎块（%s），按参数放行"
+                                   % (len(mesh["debris_islands"]), worst))
+        else:
+            fails.append("%d 个碎块（%s）：无刚度通路，会让刚度矩阵奇异"
+                         % (len(mesh["debris_islands"]), worst))
 
     if strict_unused_nodes and mesh["unused_nodes"]:
         fails.append("%d 个节点没有被任何单元引用" % mesh["unused_nodes"])
 
+    # A whole part sitting on exactly T=1.0 is the import placeholder until
+    # something independent says otherwise. Partial 1.0 stays a note: a
+    # multi-gauge part really does contain a 1 mm panel.
+    total_props = len(deck["pshells"])
     if mesh["placeholder_gauge"]:
-        result["notes"].append("%d 个 PSHELL 仍是 T=1.0 占位厚度" % mesh["placeholder_gauge"])
+        if mesh["placeholder_gauge"] == total_props and \
+                not corroborates_1mm(thickness_estimate):
+            if thickness_estimate is None:
+                est = "不可用"
+            else:
+                est = "%.3f mm" % float(thickness_estimate)
+            fails.append("%d 个 PSHELL 全部停在 T=1.0，独立厚度估计 %s，"
+                         "料厚没有落到属性上" % (total_props, est))
+        else:
+            result["notes"].append("%d 个 PSHELL 在 T=1.0（独立厚度估计 %s）"
+                                   % (mesh["placeholder_gauge"],
+                                      "%.3f mm" % float(thickness_estimate)
+                                      if thickness_estimate is not None else "不可用"))
     if mesh["unused_nodes"]:
         result["notes"].append("未引用节点 %d" % mesh["unused_nodes"])
     if mesh["components"] > 1:
@@ -483,7 +579,14 @@ def main():
     ap.add_argument("--dir", default="", help="folder of .nas to check")
     ap.add_argument("--min-edge", type=float, default=0.0)
     ap.add_argument("--max-edge", type=float, default=0.0)
-    ap.add_argument("--max-components", type=int, default=0)
+    ap.add_argument("--max-components", type=int, default=0,
+                    help="fail a deck split into more than this many blocks "
+                         "(0 = no cap; big multi-wall parts are normal)")
+    ap.add_argument("--thickness-estimate", type=float, default=None,
+                    help="independent wall thickness (mm); vouches for a T=1.0 "
+                         "deck that is genuinely 1 mm")
+    ap.add_argument("--allow-debris", action="store_true",
+                    help="report stray islands as a note instead of failing")
     ap.add_argument("--strict-unused-nodes", action="store_true")
     ap.add_argument("--json", default="", help="write the full result as JSON")
     args = ap.parse_args()
@@ -500,7 +603,9 @@ def main():
     bad = 0
     for f in files:
         r = validate(f, args.min_edge, args.max_edge, args.max_components,
-                     strict_unused_nodes=args.strict_unused_nodes)
+                     strict_unused_nodes=args.strict_unused_nodes,
+                     thickness_estimate=args.thickness_estimate,
+                     allow_debris=args.allow_debris)
         results.append(r)
         mesh = r["mesh"]
         print("%-34s %s  shells=%-6s edge=%s..%s  blocks=%s"

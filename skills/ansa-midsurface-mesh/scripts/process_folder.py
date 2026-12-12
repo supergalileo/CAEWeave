@@ -332,11 +332,16 @@ def run(params):
         # Export gates and the material map are project inputs: they must reach
         # the worker unchanged, or the batch runs with weaker gates than the
         # caller asked for.
-        for key in ("min_edge_mm", "max_edge_mm", "max_components",
-                    "expected_components", "strict_unused_nodes",
-                    "materials", "material_map", "require_materials",
+        for key in ("min_edge_mm", "max_edge_mm", "expected_components",
+                    "strict_unused_nodes", "materials", "material_map",
                     "target_length", "scripts_dir"):
             if params.get(key) not in (None, "", False):
+                p[key] = params[key]
+        # 0 and False are meaningful for these two: they switch off a gate whose
+        # default is now on. Dropping them here would silently re-enable it in
+        # the worker, and the batch would run with stricter gates than asked.
+        for key in ("max_components", "require_materials"):
+            if params.get(key) is not None:
                 p[key] = params[key]
         if out_dir:
             p["save"] = os.path.join(out_dir, stem + ".ansa")

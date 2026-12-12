@@ -11,6 +11,39 @@ README / USAGE 不再各自写版本号，改动到这里就同步。
 
 ## 2026-12-12
 
+### 修订：`ansa-midsurface-mesh` 四个 P0 —— 发不出去的件不许假装发出去
+
+外部评审（静态审查，未跑 ANSA）指出四处 fail-open。逐条对到代码行，全部属实；
+修的时候有两处按本仓库自己的实测数据否掉了评审给的具体做法，理由写在下面。
+
+| # | 问题 | 改法 |
+|---|---|---|
+| P0-1 | 材料默认 fail-open：`--require-materials` 是 `store_true`，不给材料表也能导出 `.nas`，而导出前还会把占位材料的 `DEFINED` 强行翻成 `YES` | `require_materials` 默认 True。要 `.nas` 而没有 `materials`/`material_map` → 报错、进 `_failed/`。只存 `.ansa` 的预处理可以不带材料，但记 `material_proved:false`、`solver_ready:false`。`require_materials=False` 是唯一放行口，且记 `material_unverified` |
+| P0-2 | 多 ANSAPART 只处理第一个：`solid_part = solid_parts[0]`，其余静默丢弃，而回读门禁只看导出的那一份 deck，照样 PASS | 拆成 `pick_solid_part()`：多于一个直接报错并列出 Part 名；`first_part_only=True` 是显式放行口，丢弃项进 `dropped_parts` |
+| P0-3 | 连通性检查写了但默认不生效 | **没有**采纳评审的"默认 `max_components=1`"，见下 |
+| P0-4 | `T=1.0` 占位厚度只记 note | 整份 deck 全停在 1.0 → FAIL；但要用独立厚度估计佐证，见下 |
+
+**P0-3 为什么改成碎块门禁，而不是块数上限**：`SKILL.md` 记着实测——一个 4 块的
+吸能盒，各块 60k–341k mm²，是正常汽车件。按数量卡 1 会误杀它，而 381 件的批量里
+这类件不止一个。真正让刚度矩阵奇异的是**碎块**（≤20 单元或 <1% 面积），所以默认拦
+碎块、块数只记账：`nas_checks.ISLAND_ELEMS/ISLAND_AREA_SHARE`，`allow_debris=True`
+（`--allow-debris`）降级为 note。`max_components` 仍是可选上限，默认关。
+
+**P0-4 为什么不能"见 1.0 就杀"**：真实的 1 mm 钣金件 T 就是 1.0。判据改成
+"全停在 1.0 **且** 没有独立厚度估计佐证（±2%）"才 FAIL；`process_part` 把
+`DetectSolidDescription` 的估计自动传进去，所以真 1 mm 件不会被自己的料厚误杀。
+顺带修掉一个已有矛盾：`make_summary` 原来对**任何** 1.0 属性都判失败，与
+`nas_checks` 只记 note 相反——同一个件单件过、汇总挂。现在两层同一条规则。
+
+**未覆盖（明确留账）**：`casting_midsurf.py` / `rescue_midsurf.py` 两条补救路径
+仍然不绑材料、不跑回读门禁，只把 `.nas` 标成 `solver_ready:false` 并写
+`nas_note`。要真 fail-closed 得给它们接 `material_binding` + `nas_checks`，
+排在下一批（与评审的"Casting 独立成子 Skill"一起做）。
+
+测试：技能内 144 → 166 checks，新增 `test_summary_gauge.py`(5)、
+`TestIslandGate`(3)、`TestP0Gates`(8)、`TestPlaceholderGauge`(6)，全部离线、
+不占 license。
+
 ### 新增：第十个技能 `biw-optimization-workflow`（编排，只做流程不做力学）
 
 前两个技能各自完整，但中间那段一直是人肉：从 `sens_rank.csv` 挑 PID、手填进叠层 config、

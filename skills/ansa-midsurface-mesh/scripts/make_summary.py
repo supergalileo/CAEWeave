@@ -64,6 +64,18 @@ def _sibling(name):
 
 
 NAS = _sibling("nas_checks")
+
+
+def _is_real_1mm(value):
+    """An independent thickness estimate vouching for a genuine 1.0 mm gauge."""
+    if value is None:
+        return False
+    if NAS is not None:
+        return NAS.corroborates_1mm(value)
+    try:
+        return abs(float(value) - 1.0) <= 0.02
+    except (TypeError, ValueError):
+        return False
 MATERIAL = _sibling("material_binding")
 VOLUME = _sibling("volume_check")
 
@@ -150,10 +162,15 @@ def deck_gate(nas_path, opts=None):
         nas_path,
         min_edge_mm=opts.get("min_edge") or 0.0,
         max_edge_mm=opts.get("max_edge") or 0.0,
-        max_components=opts.get("max_components") or 0,
+        # No block cap by default; the island gate inside validate() is the one
+        # that is on (a big multi-wall part is normal, a stray island is not).
+        max_components=(0 if opts.get("max_components") is None
+                        else int(opts.get("max_components"))),
         expected_components=opts.get("expected_components") or 0,
         strict_unused_nodes=bool(opts.get("strict_unused_nodes")),
-        expected_material=opts.get("material"))
+        expected_material=opts.get("material"),
+        thickness_estimate=opts.get("thickness_estimate"),
+        allow_debris=bool(opts.get("allow_debris")))
     return {"fails": result["failures"], "notes": result["notes"],
             "mesh": result["mesh"]}
 
@@ -179,13 +196,26 @@ def gates(rec, target, p50_tol, opts=None):
     props = rec.get("props") or []
     if not props:
         bad.append("无 PSHELL 属性")
+    est = rec.get("estimated_T")
+    placeholder = []
     for p in props:
         try:
             if abs(float(p[1]) - 1.0) < 1e-9:
-                bad.append("属性 %s 仍是占位 T=1.0" % p[0])
+                placeholder.append(p[0])
         except Exception:
             bad.append("属性 %s 厚度不可读" % (p[0] if p else "?"))
-    deck = deck_gate(rec.get("nas"), opts)
+    # Same rule as nas_checks: a part sitting entirely on 1.0 is a placeholder
+    # until an independent estimate confirms it really is a 1 mm panel. Partial
+    # 1.0 is only a note - a multi-gauge part contains a 1 mm panel for real.
+    if placeholder and len(placeholder) == len(props) and not _is_real_1mm(est):
+        bad.append("全部 %d 个属性仍是占位 T=1.0（判定厚度 %s）"
+                   % (len(props), est if est is not None else "不可用"))
+    elif placeholder:
+        notes.append("%d 个属性是 T=1.0（判定厚度 %s，需人工确认）"
+                     % (len(placeholder), est if est is not None else "不可用"))
+    gate_opts = dict(opts)
+    gate_opts.setdefault("thickness_estimate", est)
+    deck = deck_gate(rec.get("nas"), gate_opts)
     bad.extend(deck["fails"])
     notes.extend(deck["notes"])
     if not (rec.get("ansa") and os.path.isfile(rec["ansa"])):
@@ -370,7 +400,10 @@ def main():
     ap.add_argument("--max-edge", type=float, default=0.0,
                     help="shell edge upper gate (mm); 0 disables it")
     ap.add_argument("--max-components", type=int, default=0,
-                    help="fail a deck split into more than this many blocks")
+                    help="fail a deck split into more than this many blocks "
+                         "(0 = no cap; big multi-wall parts are normal)")
+    ap.add_argument("--allow-debris", action="store_true",
+                    help="report stray islands in 备注 instead of failing the row")
     ap.add_argument("--expected-components", type=int, default=0,
                     help="fail unless a deck has exactly this many blocks")
     ap.add_argument("--strict-unused-nodes", action="store_true",
@@ -426,6 +459,7 @@ def main():
                 "max_components": args.max_components,
                 "expected_components": args.expected_components,
                 "strict_unused_nodes": args.strict_unused_nodes,
+                "allow_debris": args.allow_debris,
                 "material": MATERIAL.validate_spec(spec, code) if spec else None}
         if material_map and spec is None:
             opts["missing_material"] = True
@@ -629,6 +663,7 @@ def main():
                 "max_components": args.max_components,
                 "expected_components": args.expected_components,
                 "strict_unused_nodes": args.strict_unused_nodes,
+                "allow_debris": args.allow_debris,
                 "materials": args.materials,
                 "checked": len(gate_rows),
                 "failed": sum(1 for g in gate_rows if not g["ok"]),

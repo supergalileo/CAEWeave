@@ -170,6 +170,11 @@ def rescue_one(cat, params):
             base.OutputNastran(filename=nas)
             log["nas"] = nas
             log["nas_size"] = os.path.getsize(nas) if os.path.isfile(nas) else 0
+            # Same as casting: no material binding, no read-back gate.
+            log["material_proved"] = False
+            log["solver_ready"] = False
+            log["nas_note"] = ("MidSurfAuto .nas 未绑定项目材料、未过回读门禁，"
+                               "不可直接作为 solver 交付")
         except Exception as exc:
             log["nas_err"] = str(exc)[:120]
     return log

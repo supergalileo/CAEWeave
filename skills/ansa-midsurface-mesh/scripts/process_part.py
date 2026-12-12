@@ -111,6 +111,68 @@ def gauge_tag(t):
     return str(int(math.floor(float(t) * 100.0 + 0.5)))
 
 
+def part_label(entity):
+    """A part name that survives being missing, so an error can list the parts."""
+    for attr in ("_name", "name"):
+        try:
+            value = getattr(entity, attr)
+        except Exception:
+            continue
+        if value:
+            return str(value)
+    try:
+        return "id=%s" % entity._id
+    except Exception:
+        return "part"
+
+
+def pick_solid_part(parts, params=None):
+    """The one FACE-bearing ANSAPART, or an error. -> (part, error_message)
+
+    One input file is one part. A CATPart that imports as two solids used to be
+    meshed as whichever solid ANSA happened to list first, and the rest vanished
+    without a trace - the deck then passed every gate because the gate only ever
+    saw the part that was exported. So splitting is a hard stop, not a guess;
+    `first_part_only=True` is the explicit "I know, drop the rest" escape hatch
+    and it records what was dropped.
+    """
+    opts = params or {}
+    if not parts:
+        return None, "no geometry imported"
+    if len(parts) == 1:
+        return parts[0], None
+    if opts.get("first_part_only"):
+        return parts[0], None
+    names = ", ".join(part_label(p) for p in parts[:8])
+    if len(parts) > 8:
+        names += " 等 %d 个" % len(parts)
+    return None, ("输入文件包含 %d 个几何 Part（%s）。一个文件只处理一个零件："
+                  "先用 split_step.py 拆开，或确认后传 first_part_only=True "
+                  "明确只取第一个并记录其余" % (len(parts), names))
+
+
+def material_policy(params, exporting_nas):
+    """Fail-closed material gate. -> (fatal, unverified)
+
+    `require_materials` now defaults to True: a `.nas` is solver input, so the
+    part's material must come from the project map and be read back before the
+    file is published. A run that stops at the `.ansa` (no solver deck) may
+    finish without a material, but it is not solver-ready and says so.
+
+    fatal      - refuse now, before anything is staged
+    unverified - a deck is going out with the import placeholder; this only
+                 happens when the caller passed `require_materials=False`
+                 explicitly, and the log records it
+    """
+    explicit = params.get("require_materials")
+    required = True if explicit is None else bool(explicit)
+    if not exporting_nas:
+        return False, False
+    if required:
+        return True, False
+    return False, True
+
+
 def classify(deck, faces, fraction=0.5, max_T=4.0):
     """Sheet-metal verdict + estimated wall from one DetectSolidDescription call.
 
@@ -468,9 +530,13 @@ def run(params):
             base.DeleteEntity(p)
     solid_parts = [p for p in base.CollectEntities(deck, None, "ANSAPART")
                    if base.CollectEntities(deck, p, "FACE")]
-    if not solid_parts:
-        return {"ok": False, "error": "no geometry imported", "log": log}
-    solid_part = solid_parts[0]
+    solid_part, part_error = pick_solid_part(solid_parts, params)
+    if part_error:
+        return {"ok": False, "error": part_error, "log": log}
+    if len(solid_parts) > 1:
+        # Only reachable through first_part_only; never silent.
+        log["dropped_parts"] = [part_label(p) for p in solid_parts[1:]]
+        log["dropped_part_count"] = len(solid_parts) - 1
     solid_faces = base.CollectEntities(deck, solid_part, "FACE")
 
     # ------------------------------------------- 0. name / part-number gate
@@ -731,8 +797,18 @@ def run(params):
     staged_nas = (delivery.staging_path(nas, rid) if delivery and nas else nas)
 
     spec = None
+    mat_fatal, mat_unverified = material_policy(params, bool(staged_nas))
+    if mat_unverified:
+        log["material_unverified"] = True
     try:
-        if mat_mod:
+        if mat_mod is None:
+            # Without the binder there is nothing that can prove a material, so a
+            # solver deck cannot be published - the legacy "no scripts folder"
+            # path must not become the fail-open path.
+            if mat_fatal:
+                raise RuntimeError("找不到 material_binding.py，无法证明材料，"
+                                   ".nas 导出被拒绝")
+        else:
             mapping = mat_mod.load_map(params)
             if mapping:
                 spec = mat_mod.spec_for(mapping, code)
@@ -741,9 +817,10 @@ def run(params):
                         "材料表里没有 %s；不做默认回退" % code)
                 log["material_binding"] = mat_mod.bind(deck, mid_pids, spec, base)
                 log["material_spec"] = mat_mod.validate_spec(spec, code)
-            elif params.get("require_materials"):
+            elif mat_fatal:
                 raise mat_mod.MaterialBindingError(
-                    "require_materials=True 但没有 materials / material_map")
+                    "没有 materials / material_map：solver 交付必须可证材料。"
+                    "只做几何/网格预处理时显式传 require_materials=False")
 
         if staged_save:
             parent = os.path.dirname(staged_save)
@@ -782,14 +859,21 @@ def run(params):
     # ------------------------------------------------ 6. read the deck back
     gate = {"ok": True, "failures": [], "notes": [], "mesh": {}}
     if staged_nas and nas_checks:
+        # No block cap by default - a multi-wall part really does split into big
+        # blocks. What `nas_checks` gates by default is stray islands, because
+        # those are the ones that make the stiffness matrix singular.
+        max_comp = params.get("max_components")
+        max_comp = 0 if max_comp is None else int(max_comp)
         gate = nas_checks.validate(
             staged_nas,
             min_edge_mm=float(params.get("min_edge_mm") or 0.0),
             max_edge_mm=float(params.get("max_edge_mm") or 0.0),
-            max_components=int(params.get("max_components") or 0),
+            max_components=max_comp,
             expected_components=int(params.get("expected_components") or 0),
             strict_unused_nodes=bool(params.get("strict_unused_nodes")),
-            expected_material=log.get("material_spec"))
+            expected_material=log.get("material_spec"),
+            thickness_estimate=(log.get("classify") or {}).get("estimated_T"),
+            allow_debris=bool(params.get("allow_debris")))
         # not `mesh`: that name is the ansa.mesh module used further up in this
         # same function, and rebinding it here makes every earlier `mesh.Mesh` /
         # `mesh.ReadMeshParams` an UnboundLocalError (22/22 parts died on it).
@@ -802,6 +886,7 @@ def run(params):
             "materials": gate_mesh.get("materials"),
         }
         log["nas_verified"] = gate["ok"]
+    log["material_proved"] = bool(log.get("material_spec"))
 
     # --------------------------------------------- 7. publish or preserve
     if delivery and (staged_save or staged_nas):
@@ -828,6 +913,10 @@ def run(params):
             log["nas_size"] = os.path.getsize(nas) if os.path.isfile(nas) else 0
 
     log["ok"] = log["status"] == "done"
+    # A published, verified deck with a proved material is the only thing that
+    # may be called solver-ready. Everything else is a preprocessing result.
+    log["solver_ready"] = bool(log.get("nas") and log.get("nas_verified")
+                               and log.get("material_proved"))
     return log
 
 

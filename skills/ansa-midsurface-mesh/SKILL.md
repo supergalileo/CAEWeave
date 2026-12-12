@@ -137,7 +137,9 @@ number came from (`references/field-notes.md`).
 
 A supplier STEP is usually a whole assembly, not a part. One 51 MB file held 45  
 `PRODUCT`, 177 `MANIFOLD_SOLID_BREP` and 79 assembly instances of the same  
-tailgate. Everything below assumes one part per file.
+tailgate. Everything below assumes one part per file, and `process_part.py`
+enforces that: a file importing as two solids stops with an error naming both
+rather than meshing whichever ANSA listed first.
 
 ```
 python scripts/split_step.py --src tailgate.stp --out out/00_split
@@ -289,9 +291,16 @@ RESULT
 ```
 
 `out_dir` decides where `_failed/` goes; `min_edge_mm` / `max_edge_mm` /
-`max_components` / `expected_components` / `strict_unused_nodes` are the export
-gates; `materials` (inline dict) or `material_map` (JSON) supplies the project
-material. See 0g for what each one does.
+`max_components` / `expected_components` / `strict_unused_nodes` / `allow_debris`
+are the export gates; `materials` (inline dict) or `material_map` (JSON) supplies
+the project material, and it is **required for a `.nas`** (`require_materials`
+defaults to True). See 0g for what each one does.
+
+An input file that imports as more than one FACE-bearing ANSAPART is a **hard
+error**, not a "use the first one": the part that was dropped used to vanish
+silently and the deck still passed, because the gate only ever saw what was
+exported. Split the file first, or pass `first_part_only=True` to say you know -
+the log then lists what was dropped under `dropped_parts`.
 
 `scripts/process_folder.py` walks a folder, chunks the run with `limit`, resumes  
 from `_progress.jsonl`, and returns `RESULT["summary"]` with `by_status` and  
@@ -528,12 +537,17 @@ All of these must hold, or the result is not done:
 | `edge_p50`                | within ~6% of target; 20%+ means the target length never applied                                                |
 | per-part `T`              | equals the measured value, and is uniform                                                                       |
 | `elements_without_T`      | **0 for a deliverable deck**, read from the PSHELL state                                                        |
-| `placeholder_gauge`       | any PSHELL still at `T = 1.0` means the gauge never arrived                                                     |
+| `placeholder_gauge`       | a part sitting **entirely** on `T = 1.0` fails unless an independent thickness estimate confirms ~1.0 mm; a 1.0 among other gauges is a note (multi-gauge parts really contain one) |
 | **no shared output path** | two rows writing the same `.ansa` = one file silently lost                                                      |
-| free-floating islands     | a component of <=20 elements or <1% of the area is an unrestrained body; it makes the stiffness matrix singular |
+| free-floating islands     | **on by default**: a component of <=20 elements or <1% of the area is an unrestrained body; it makes the stiffness matrix singular. Big blocks are not failed - see below |
 | quad ratio                | 0.8-0.95 on decks of 1000+ elements; ignore it below that, where the perimeter/count ratio dominates            |
 | faces left                | only for the parts that were never shelled                                                                      |
 | **volume**                | `A_mesh x T` within 10% of the closed CAD body - see 0f-bis                                                |
+
+The island gate replaced a blunter idea: capping the block count at 1. That cap
+was rejected because the scan below found a legitimate 4-block part, so **size
+decides, not the number of blocks**. `allow_debris=True` (or `--allow-debris`)
+downgrades the island gate to a note when a part really is a set of free panels.
 
 `scripts/deck_stats.py` measures the last three off a `.nas` without ANSA:  
 quad ratio, free edges per 1k elements, and `--blocks` for per-component area and  
@@ -544,9 +558,10 @@ wall, bulkheads), which is a normal automotive body part, while the same scan fo
 
 `scripts/make_summary.py` repeats the gates on the delivered files, not on the
 in-memory record: `--min-edge` / `--max-edge` / `--max-components` /
-`--strict-unused-nodes` / `--materials` read each `.nas` back, put the reasons in
-`校验`, add `边长范围` and `材料` columns, and write `_summary_gate.json` for the
-audit trail. A row can say `done` and still fail here - that is the point.
+`--strict-unused-nodes` / `--allow-debris` / `--materials` read each `.nas` back,
+put the reasons in `校验`, add `边长范围` and `材料` columns, and write
+`_summary_gate.json` for the audit trail. A row can say `done` and still fail
+here - that is the point.
 
 ### 0f-bis. The volume gate: does the mesh still weigh what the part weighs
 
@@ -616,8 +631,9 @@ Check `grep '^MAT1' file.nas`, not the return code. Creating a fresh MAT1 and
 pointing `PSHELL.MID1` at it does not help: a new entity has the same  
 `DEFINED = NO`.
 
-**Project material.** Give the part its material values and they are written into
-the MAT1 the PSHELL already points at, then read back inside ANSA:
+**Project material is mandatory for a solver deck.** Give the part its material
+values and they are written into the MAT1 the PSHELL already points at, then read
+back inside ANSA:
 
 ```python
 PARAMS["materials"] = {"A0071800068": {"name": "DP780", "E": 210000,
@@ -626,12 +642,22 @@ PARAMS["materials"] = {"A0071800068": {"name": "DP780", "E": 210000,
 PARAMS["material_map"] = r"<project>/materials.json"
 ```
 
-A part with no entry is **not exported** (`require_materials` makes that an
-error instead of a silent skip). There is no fallback to the import placeholder -
-that is exactly the bug this closes: on the B004 pilot the placeholder carried
-`NU = 0.30` where the material sheet said `0.29`. The binder also refuses a part
-whose PSHELL references zero or several MAT1 entities, clears the redundant `G`
-(otherwise it overrides E/NU in some solvers), and reads `E/NU/RHO/Name` back.
+`require_materials` **defaults to True**: asking for a `.nas` with no
+`materials` / `material_map` is an error, and the part is parked in `_failed/`
+rather than exported with the CAD import placeholder. A part with no entry is
+also refused - there is no fallback, which is exactly the bug this closes: on the
+B004 pilot the placeholder carried `NU = 0.30` where the material sheet said
+`0.29`. The binder also refuses a part whose PSHELL references zero or several
+MAT1 entities, clears the redundant `G` (otherwise it overrides E/NU in some
+solvers), and reads `E/NU/RHO/Name` back.
+
+Stopping at the `.ansa` for a preprocessing-only run is allowed without a
+material, but that run is **not solver-ready** and the log says so
+(`material_proved: false`, `solver_ready: false`). `require_materials=False` is
+the only way to export a deck with an unproved material; it records
+`material_unverified` instead of passing quietly. The Casting / MidSurfAuto
+rescue paths bind no material and run no read-back gate at all, so their `.nas`
+is always labelled `solver_ready: false`.
 
 **Read the file the solver will read.** `scripts/nas_checks.py` parses the
 exported deck with the standard library only:
@@ -642,9 +668,18 @@ python scripts/nas_checks.py out/A001.nas --min-edge 2.5 --max-edge 7.5
 
 It fails on: no shells, a shell pointing at a missing PSHELL or GRID, a PSHELL
 MID that does not resolve to MAT1, more than one referenced MAT1, `T` not finite
-or not positive, zero-area or folded shells, edges outside the two gates, and
-component count above `--max-components`. It notes (does not fail): unused
-nodes, component sizes, PSHELLs still on the 1.0 placeholder.
+or not positive, a part sitting entirely on the `T=1.0` placeholder with no
+independent estimate to vouch for it, zero-area or folded shells, edges outside
+the two gates, **stray islands** (<=20 elements or <1% of the area), and a
+component count above `--max-components` when that cap is set. It notes (does
+not fail): unused nodes, component sizes, and a `1.0` gauge that sits among other
+gauges.
+
+`--thickness-estimate 1.0` is what lets a genuine 1 mm panel through: without an
+estimate the checker cannot tell it from an unreplaced placeholder and fails it.
+When `process_part.py` calls the gate it passes the `DetectSolidDescription`
+estimate automatically, so a real 1 mm stamping is not caught by its own gauge.
+`--allow-debris` turns the island gate into a note.
 
 `process_part.py` runs that gate automatically on every export. A failure sets
 `status = verify_failed`, moves the artifacts into `<out>/_failed/`, and leaves

@@ -272,15 +272,22 @@ def main():
     ap.add_argument("--max-edge", type=float, default=0.0,
                     help="shell edge upper gate (mm); 0 disables it")
     ap.add_argument("--max-components", type=int, default=0,
-                    help="fail a part mesh split into more than this many blocks")
+                    help="fail a part mesh split into more than this many blocks "
+                         "(0 = no cap; big multi-wall parts are normal)")
+    ap.add_argument("--allow-debris", action="store_true",
+                    help="report stray islands as a note instead of failing the part")
     ap.add_argument("--expected-components", type=int, default=0,
                     help="fail unless a part has exactly this many blocks")
     ap.add_argument("--strict-unused-nodes", action="store_true",
                     help="an unreferenced GRID becomes a failure")
     ap.add_argument("--materials", default="",
                     help="material map JSON; each part's MAT1 is bound and read back")
-    ap.add_argument("--require-materials", action="store_true",
-                    help="refuse parts that have no entry in the material map")
+    ap.add_argument("--require-materials", dest="require_materials",
+                    action="store_true", default=True,
+                    help="refuse a .nas whose material cannot be proved (the default)")
+    ap.add_argument("--no-require-materials", dest="require_materials",
+                    action="store_false",
+                    help="allow a .nas carrying the CAD import placeholder material")
     # `dest` is explicit because the rest of this file reads `args.ansa_bat`;
     # argparse would otherwise derive `ana_bat` from `--ana-bat` and the whole
     # driver dies with AttributeError before launching a single worker.
@@ -376,6 +383,7 @@ def main():
                   "max_components": args.max_components,
                   "expected_components": args.expected_components,
                   "strict_unused_nodes": args.strict_unused_nodes,
+                  "allow_debris": args.allow_debris,
                   "require_materials": args.require_materials}
         if materials:
             wparam["material_map"] = materials.replace("\\", "/")

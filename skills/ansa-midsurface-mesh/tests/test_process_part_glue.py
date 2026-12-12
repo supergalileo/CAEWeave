@@ -95,5 +95,56 @@ class TestMaterialPlumbing(unittest.TestCase):
         self.assertIsNone(binding.spec_for(mapping, "A002"))
 
 
+class _Named:
+    """A stand-in for an ANSAPART: only the name is ever read."""
+
+    def __init__(self, name):
+        self._name = name
+
+
+class TestP0Gates(unittest.TestCase):
+    """The three fail-open paths closed in 2026-12-12, tested without ANSA."""
+
+    def setUp(self):
+        self.mod = load_module(FakeBase())
+        self.policy = self.mod["material_policy"]
+        self.pick = self.mod["pick_solid_part"]
+
+    # --- material: a .nas is solver input and must be proved ---------------
+    def test_material_is_required_by_default(self):
+        self.assertEqual(self.policy({}, True), (True, False))
+
+    def test_geometry_only_run_may_finish_without_material(self):
+        self.assertEqual(self.policy({}, False), (False, False))
+
+    def test_explicit_opt_out_is_labelled_not_silent(self):
+        self.assertEqual(self.policy({"require_materials": False}, True),
+                         (False, True))
+        self.assertEqual(self.policy({"require_materials": True}, True),
+                         (True, False))
+
+    # --- one file is one part ---------------------------------------------
+    def test_single_part_passes_through(self):
+        part = _Named("A")
+        self.assertEqual(self.pick([part], {}), (part, None))
+
+    def test_no_geometry_is_an_error(self):
+        part, err = self.pick([], {})
+        self.assertIsNone(part)
+        self.assertIn("no geometry", err)
+
+    def test_two_parts_refuse_by_default_and_name_them(self):
+        part, err = self.pick([_Named("P_A"), _Named("P_B")], {})
+        self.assertIsNone(part)
+        self.assertIn("2 个几何 Part", err)
+        self.assertIn("P_A", err)
+        self.assertIn("split_step", err)
+
+    def test_first_part_only_is_an_explicit_choice(self):
+        first, second = _Named("P_A"), _Named("P_B")
+        self.assertEqual(self.pick([first, second], {"first_part_only": True}),
+                         (first, None))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

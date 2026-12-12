@@ -156,6 +156,7 @@ class TestGates(DeckCase):
         text = deck_text(nodes, [quad(1, 1, 1, 2, 3, 4),
                                  quad(2, 1, 11, 12, 13, 14)],
                          [pshell(1, 1, 2.0)], [mat1(1)])
+        # No block cap by default: big blocks of a multi-wall part are normal.
         loose = nas_checks.validate(self.write(text))
         self.assertTrue(loose["ok"], loose["failures"])
         self.assertEqual(loose["mesh"]["components"], 2)
@@ -199,6 +200,112 @@ class TestGates(DeckCase):
         self.assertFalse(nas_checks.validate(empty)["ok"])
         missing = os.path.join(tempfile.gettempdir(), "no_such_deck_12345.nas")
         self.assertFalse(nas_checks.validate(missing)["ok"])
+
+
+class TestIslandGate(DeckCase):
+    """A stray body has no stiffness path to the part, so K goes singular.
+
+    The gate is on by default and is *not* a block-count cap: SKILL.md records a
+    real 4-block crash box (60k-341k mm2 walls) that a count cap would have
+    failed. Size, not number, decides.
+    """
+
+    def patch(self, offset, n, eid0=1, nid0=1, h=1.0):
+        """An n x n quad patch of 1 mm cells, `offset` mm away in x."""
+        nodes, elems = [], []
+        for j in range(n + 1):
+            for i in range(n + 1):
+                nodes.append(grid(nid0 + j * (n + 1) + i, offset + i * h, j * h))
+        for j in range(n):
+            for i in range(n):
+                a = nid0 + j * (n + 1) + i
+                elems.append(quad(eid0 + j * n + i, 1, a, a + 1, a + n + 2, a + n + 1))
+        return nodes, elems, eid0 + n * n, nid0 + (n + 1) ** 2
+
+    def test_two_big_blocks_are_not_debris(self):
+        nodes_a, elems_a, eid, nid = self.patch(0.0, 6)
+        nodes_b, elems_b, _, _ = self.patch(50.0, 5, eid, nid)
+        text = deck_text(nodes_a + nodes_b, elems_a + elems_b,
+                         [pshell(1, 1, 2.0)], [mat1(1)])
+        result = nas_checks.validate(self.write(text))
+        self.assertTrue(result["ok"], result["failures"])
+        self.assertEqual(result["mesh"]["components"], 2)
+        self.assertEqual(result["mesh"]["debris_islands"], [])
+
+    def test_one_stray_element_fails(self):
+        nodes_a, elems_a, eid, nid = self.patch(0.0, 6)
+        stray = [grid(nid, 500, 0), grid(nid + 1, 501, 0),
+                 grid(nid + 2, 501, 1), grid(nid + 3, 500, 1)]
+        text = deck_text(nodes_a + stray,
+                         elems_a + [quad(eid, 1, nid, nid + 1, nid + 2, nid + 3)],
+                         [pshell(1, 1, 2.0)], [mat1(1)])
+        result = nas_checks.validate(self.write(text))
+        self.assertFalse(result["ok"])
+        self.assertTrue(any("碎块" in f for f in result["failures"]),
+                        result["failures"])
+        self.assertEqual(len(result["mesh"]["debris_islands"]), 1)
+
+    def test_allow_debris_downgrades_to_a_note(self):
+        nodes_a, elems_a, eid, nid = self.patch(0.0, 6)
+        stray = [grid(nid, 500, 0), grid(nid + 1, 501, 0),
+                 grid(nid + 2, 501, 1), grid(nid + 3, 500, 1)]
+        text = deck_text(nodes_a + stray,
+                         elems_a + [quad(eid, 1, nid, nid + 1, nid + 2, nid + 3)],
+                         [pshell(1, 1, 2.0)], [mat1(1)])
+        result = nas_checks.validate(self.write(text), allow_debris=True)
+        self.assertTrue(result["ok"], result["failures"])
+        self.assertTrue(any("碎块" in n for n in result["notes"]), result["notes"])
+
+
+class TestPlaceholderGauge(DeckCase):
+    """T=1.0 is ambiguous: real 1 mm panel, or the import placeholder.
+
+    Thickness alone cannot tell, so an independent estimate decides. No estimate
+    means "cannot prove", which is a failure - that is the silent pass this
+    whole check exists to stop.
+    """
+
+    def deck(self, t):
+        return deck_text(SQUARE, [quad(1, 1, 1, 2, 3, 4)],
+                         [pshell(1, 1, t)], [mat1(1)])
+
+    def test_all_1mm_without_estimate_fails(self):
+        result = nas_checks.validate(self.write(self.deck(1.0)))
+        self.assertFalse(result["ok"])
+        self.assertTrue(any("T=1.0" in f for f in result["failures"]),
+                        result["failures"])
+
+    def test_all_1mm_with_agreeing_estimate_passes(self):
+        result = nas_checks.validate(self.write(self.deck(1.0)),
+                                     thickness_estimate=1.0)
+        self.assertTrue(result["ok"], result["failures"])
+
+    def test_all_1mm_with_disagreeing_estimate_fails(self):
+        result = nas_checks.validate(self.write(self.deck(1.0)),
+                                     thickness_estimate=2.2)
+        self.assertFalse(result["ok"])
+        self.assertTrue(any("2.200 mm" in f for f in result["failures"]),
+                        result["failures"])
+
+    def test_partial_1mm_is_only_a_note(self):
+        # Two gauges on one part, one of them a real 1 mm panel - same MID, as a
+        # multi-gauge part shares one material.
+        text = deck_text(SQUARE, [quad(1, 1, 1, 2, 3, 4), quad(2, 1, 1, 2, 3, 4)],
+                         [pshell(1, 1, 1.0), pshell(2, 1, 1.5)], [mat1(1)])
+        result = nas_checks.validate(self.write(text))
+        self.assertTrue(result["ok"], result["failures"])
+        self.assertTrue(any("T=1.0" in n for n in result["notes"]), result["notes"])
+
+    def test_measured_gauge_is_untouched(self):
+        result = nas_checks.validate(self.write(self.deck(1.6)))
+        self.assertTrue(result["ok"], result["failures"])
+
+    def test_estimate_helper(self):
+        self.assertTrue(nas_checks.corroborates_1mm(1.0))
+        self.assertTrue(nas_checks.corroborates_1mm(1.01))
+        self.assertFalse(nas_checks.corroborates_1mm(1.3))
+        self.assertFalse(nas_checks.corroborates_1mm(None))
+        self.assertFalse(nas_checks.corroborates_1mm("abc"))
 
 
 if __name__ == "__main__":
