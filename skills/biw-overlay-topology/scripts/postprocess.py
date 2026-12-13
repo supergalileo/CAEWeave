@@ -194,13 +194,26 @@ def main(argv=None):
     for th in thr:
         keep = [e for e in design if dens.get(e, 0.0) >= th]
         area = sum(design[e][0] for e in keep)
-        mass = sum(design[e][0] * t_layer * design[e][1] * 1e3 for e in keep)
+        # 两个口径必须都出，否则极易被误读（2026-12-13 就踩过）：
+        #   mass_kg      阈值化后整层贴板：ρ>=th 的位置一律按 t_layer 满厚计。
+        #                这是"拿去出图/出工艺"的量，也是 t_equiv_mm 的同源口径。
+        #   mass_density_kg  优化器实际材料量：按 ρ 连续加权，ρ 略高于阈值的单元更薄。
+        #                两者比例 = keep 内的平均密度（通常 0.95 上下），不是误差。
+        mass_layer = sum(design[e][0] * t_layer * design[e][1] * 1e3 for e in keep)
+        mass_wg = sum(design[e][0] * dens.get(e, 0.0) * t_layer * design[e][1] * 1e3
+                      for e in keep)
         rows.append(dict(threshold=th, elements=len(keep), area_m2=area / 1e6,
-                         mass_kg=mass, t_equiv_mm=area * t_layer / total_area))
-    print("\n%-8s %9s %10s %10s %10s" % ("阈值", "单元数", "面积 m2", "平均厚度", "增重 kg"))
+                         mass_kg=mass_layer, mass_density_kg=mass_wg,
+                         mean_density=(mass_wg / mass_layer) if mass_layer else 0.0,
+                         t_equiv_mm=area * t_layer / total_area))
+    print("\n%-8s %9s %10s %10s %10s %10s" %
+          ("阈值", "单元数", "面积 m2", "整层 kg", "密度加权 kg", "平均 ρ"))
     for r in rows:
-        print("%-8.1f %9d %10.2f %10.3f %10.2f" %
-              (r["threshold"], r["elements"], r["area_m2"], r["t_equiv_mm"], r["mass_kg"]))
+        print("%-8.1f %9d %10.2f %10.3f %10.3f %10.3f" %
+              (r["threshold"], r["elements"], r["area_m2"], r["mass_kg"],
+               r["mass_density_kg"], r["mean_density"]))
+    print("  整层 kg = ρ>=阈值处一律按 t_layer=%.2f mm 贴板（出图/出工艺口径）" % t_layer)
+    print("  密度加权 kg = 按 ρ 连续计（优化器实际材料量），两者之比即 keep 内平均 ρ" )
 
     hist = read_history(a.out) if a.out else []
     if hist:
@@ -223,6 +236,9 @@ def main(argv=None):
     if a.json:
         json.dump(dict(iteration=last, design_elements=len(design),
                        total_area_m2=total_area / 1e6, layer_thickness=t_layer,
+                       mass_basis=("thresholds[].mass_kg = ρ>=阈值处按 t_layer 满厚贴板；"
+                                   "thresholds[].mass_density_kg = 按 ρ 连续加权。"
+                                   "两者之比即 keep 内平均密度，不是误差。"),
                        thresholds=rows, history=hist),
                   open(a.json, "w", encoding="utf-8"), indent=2, ensure_ascii=False)
         print("JSON -> %s" % a.json)

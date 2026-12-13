@@ -389,6 +389,17 @@ def test_postprocess(tmp):
     rows = {round(r["threshold"], 1): r for r in rep["thresholds"]}
     check("阈值 0.5 保留 2 个单元", rows[0.5]["elements"] == 2, rows[0.5])
     check("阈值 0.9 只保留 1 个单元", rows[0.9]["elements"] == 1, rows[0.9])
+    # 口径必须同时给两个：整层（出图/工艺）与密度加权（优化器实际材料量）。
+    # 2026-12-13 就是因为只给一个且没写清，被读成了"质量算错 4.5%"。
+    check("两个质量口径都输出",
+          all("mass_kg" in r and "mass_density_kg" in r for r in rep["thresholds"]))
+    check("整层口径 >= 密度加权口径",
+          all(r["mass_kg"] + 1e-12 >= r["mass_density_kg"] for r in rep["thresholds"]))
+    check("mean_density 自洽",
+          all(abs(r["mean_density"]
+                  - (r["mass_density_kg"] / r["mass_kg"] if r["mass_kg"] else 0.0)) < 1e-9
+              for r in rep["thresholds"]))
+    check("json 带 mass_basis 口径声明", "mass_basis" in rep)
     check("K 变化 +11.2%", abs((rep["history"][-1]["K_Nm_per_deg"] /
                                 rep["history"][0]["K_Nm_per_deg"] - 1) - 0.1119) < 0.005,
           rep["history"])

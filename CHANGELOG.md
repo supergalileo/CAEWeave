@@ -11,6 +11,27 @@ README / USAGE 不再各自写版本号，改动到这里就同步。
 
 ## 2026-12-13
 
+### 修订：`postprocess.py` 的质量口径摊成两个数
+
+`post8.json` 报 7.596 kg，用它自己导出的 `density8.csv` 逐单元重算（`Σ area×density×0.8×ρ`）
+只得 7.267 kg，差 4.5%。第一反应是「汇总与明细不自洽」，查完**不是 bug**：
+
+| 口径 | 公式 | 含义 | 阈值 0.5 时 |
+|---|---|---|---|
+| `mass_kg` | `Σ area × t_layer × ρ_mat` | ρ ≥ 阈值处**一律按 0.8 mm 整层贴板**（出图 / 出工艺口径） | 7.596 kg |
+| `mass_density_kg` | `Σ area × ρ × t_layer × ρ_mat` | 按 ρ 连续加权，ρ 略高于阈值的单元更薄（优化器实际材料量） | 7.267 kg |
+
+两者之比就是 keep 内的平均密度（0.957），不是误差。
+
+改法：两个口径都输出。`mass_kg` 保持原义向后兼容（`biw-stiffness-report` 在读它），
+新增 `mass_density_kg` 与 `mean_density`，json 里加 `mass_basis` 说明，终端表加两列。
+
+> 这类「两个都对的数」比算错的更难发现 —— 任何一方单独看都自洽，只有把两个对起来才像出错。
+> 判据必须写进输出，不能只写在代码注释里。
+
+测试 +4 条：两口径都存在、整层 ≥ 密度加权、`mean_density` 与比值自洽、json 带 `mass_basis`。
+`python skills/biw-overlay-topology/tests/test_overlay.py` → 57 checks, 0 failed。
+
 ### 修：整车跑批暴露的三个代码缺陷（非金属否决 / 校验失败件归位 / 看门狗过紧）
 
 389 件整车跑完之后回看，问题不在数据，在代码。三处都已补测试。
