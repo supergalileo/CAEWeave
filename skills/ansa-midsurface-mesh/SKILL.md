@@ -327,6 +327,23 @@ Workers scale roughly linearly until RAM or license slots run out: 6 workers on
 16 cores / 64 GB took 540 parts in ~30 min (≈0.4-0.9 GB per worker). Re-run the  
 same command to resume - finished parts are read from the progress files.
 
+**Measured 2026-12-13, whole vehicle, 5 mm, Xeon E5-2667 v3 (8 cores / 16 threads,  
+63.8 GB):** 389 `01_钣金件` parts with the project `5MM.ansa_mpar` / `.ansa_qual`,  
+6 workers → **61 min wall** (52 min main + 9 min re-run of five stragglers),  
+**6.4 parts/min**. Single-worker time summed to 14 026 s = 3.9 h, so the speedup is  
+3.8x on 6 workers (63% efficiency - the tail of 80k-100k-element panels dominates  
+the end of the run). Per part: median **17.0 s**, p90 87.7 s, max 341 s; delivered  
+1 560 823 elements over 374 decks (median 1 576, max 99 917). Element-size control  
+was tight: `edge_p50` median **4.89 mm** at a 5.0 target, p05-p95 = 4.69-5.05.
+
+**That run also pinned down the stall watchdog.** Its default `--stall 240` kills  
+*healthy* work: five parts needing 143-341 s were killed after 240 s of silence,  
+retried three times and then reported `gave up`. Re-running just those five with  
+`--workers 2 --stall 900` finished all of them, none failing a gate. **On a 5 mm  
+whole-vehicle run keep `--stall` at 600-900**, or cap `--workers` at 4 when the  
+machine has 8 physical cores - the same part takes 143 s alone and >240 s with six  
+workers competing.
+
 Resume state lives in **two** places: `_progress.jsonl` (merged) and  
 `_driver/wN.jsonl` (per worker). Deleting only the merged file still reports  
 `already recorded N, todo 0`, because each worker's own journal keeps its parts  
@@ -548,6 +565,14 @@ The island gate replaced a blunter idea: capping the block count at 1. That cap
 was rejected because the scan below found a legitimate 4-block part, so **size
 decides, not the number of blocks**. `allow_debris=True` (or `--allow-debris`)
 downgrades the island gate to a note when a part really is a set of free panels.
+
+**Take the two edge gates from the project's `.ansa_qual`, not from the numbers
+above.** They are typed by hand on the command line and are easy to set tighter
+than the criteria that actually govern the mesh. On the 2026-12-13 run, gates of
+2.5 / 7.5 mm failed 9 of 9 pilot parts on edges of 2.00-2.02 mm - the mesher
+collapses fillets to its own floor and the project criteria allow that - while
+0.5 / 15.0 passed 374 of 389. A gate stricter than the `.ansa_qual` makes the
+mesher look broken when it is only obeying the file it was given.
 
 `scripts/deck_stats.py` measures the last three off a `.nas` without ANSA:  
 quad ratio, free edges per 1k elements, and `--blocks` for per-component area and  
