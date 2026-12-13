@@ -293,8 +293,10 @@ def main():
     # driver dies with AttributeError before launching a single worker.
     ap.add_argument("--ana-bat", "--ansa-bat", dest="ansa_bat",
                     default=DEFAULT_ANSA_BAT, help="path to ansa64.bat")
-    ap.add_argument("--stall", type=int, default=240,
-                    help="seconds without progress before a worker counts as dead")
+    ap.add_argument("--stall", type=int, default=600,
+                    help="seconds without a finished part before a worker counts "
+                         "as dead (a single 100k-element panel takes 341 s, so 240 "
+                         "killed healthy work; 0 disables the watchdog)")
     ap.add_argument("--max-restarts", type=int, default=3)
     ap.add_argument("--limit", type=int, default=0, help="cap parts per worker")
     ap.add_argument("--target", default=None,

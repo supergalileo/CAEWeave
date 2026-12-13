@@ -336,13 +336,13 @@ the end of the run). Per part: median **17.0 s**, p90 87.7 s, max 341 s; deliver
 1 560 823 elements over 374 decks (median 1 576, max 99 917). Element-size control  
 was tight: `edge_p50` median **4.89 mm** at a 5.0 target, p05-p95 = 4.69-5.05.
 
-**That run also pinned down the stall watchdog.** Its default `--stall 240` kills  
-*healthy* work: five parts needing 143-341 s were killed after 240 s of silence,  
-retried three times and then reported `gave up`. Re-running just those five with  
-`--workers 2 --stall 900` finished all of them, none failing a gate. **On a 5 mm  
-whole-vehicle run keep `--stall` at 600-900**, or cap `--workers` at 4 when the  
-machine has 8 physical cores - the same part takes 143 s alone and >240 s with six  
-workers competing.
+**That run also pinned down the stall watchdog.** Its old default `--stall 240`  
+killed *healthy* work: five parts needing 143-341 s were killed after 240 s of  
+silence, retried three times and then reported `gave up`. Re-running just those  
+five with `--workers 2 --stall 900` finished all of them, none failing a gate.  
+The default is now **600 s**; raise it to 900 on 5 mm whole-vehicle runs, or cap  
+`--workers` at 4 when the machine has 8 physical cores - the same part takes 143 s  
+alone and >240 s with six workers competing.
 
 Resume state lives in **two** places: `_progress.jsonl` (merged) and  
 `_driver/wN.jsonl` (per worker). Deleting only the merged file still reports  
@@ -413,6 +413,17 @@ Run this **before** classification. Two signals, in order:
 The name is **not** a verdict for structure - 托架 and 板 cover both 1 mm stampings  
 and thick castings, so sheet metal stays a geometry decision. A bolt must not cost  
 a `DetectSolidDescription` call or three Skin attempts.
+
+**One name verdict *is* final: non-metal.** `name_kind` answers `nonmetal` for
+塑料 / 泡沫 / NVH / 绝缘 / 贴条 / 密封 / 橡胶 and `glass` for 玻璃 (unless the name
+also carries 立柱/托架/板/梁/柱, so 后三角窗玻璃立柱 stays a pillar). `run()`
+refuses those before any geometry work and writes `status = not_sheet_metal`.
+This is not belt-and-braces: on the 2026-12-13 whole-vehicle run eight NVH
+insulation strips passed the thin-wall test and four were delivered as steel
+shells of 142-169 elements, because the rule existed but nothing acted on it.
+A damping strip has no membrane stiffness, so its shell deck is a wrong number
+rather than a conservative one. `force=True` still overrides - a name is evidence,
+not proof.
 
 ### 0c. Property naming
 

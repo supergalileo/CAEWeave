@@ -17,7 +17,8 @@
 **当前版本**：以 [CHANGELOG.md](CHANGELOG.md) 顶部一节为准（版本号即日期，本文不再另写）。
 实测环境 ANSA 24.1.2；随包的 API 索引取自 23.1.1 安装目录（5 689 条函数），
 装的是别的版本就用 `tools/build_api_index.py` 重建，见 [USAGE.md](USAGE.md) 第 9 节。
-最近三版：2026-12-12 品牌升级为 CAEWeave；同一天新增 `biw-overlay-topology`（叠层壳拓扑优化）
+最近四版：2026-12-13 新增 `biw-stiffness-report`（四张交付表 + 优化产物 → 单文件 HTML 报告，
+**不需要 ANSA**）；2026-12-12 品牌升级为 CAEWeave；同一天新增 `biw-overlay-topology`（叠层壳拓扑优化）
 与 `biw-optimization-workflow`（把灵敏度与拓扑串成 G0→G1→G2 的编排层），并修掉 DSA 的多工况
 约束与符号猜测；2026-12-10 新增 `biw-thickness-sensitivity`（OptiStruct DSA，**不需要 ANSA**）；
 2026-12-05 新增 `ansa-spot-weld`（焊点 ACM）与 `ansa-adhesive-connection`（胶粘 adhesive）。
@@ -70,6 +71,7 @@ ansa.base / ansa.mesh / … → 真实 ANSA 数据库
 | G0 基线 | `biw-optimization-workflow` | 口径是什么（扭矩 / 座点 / 测量点 / K0） | `plan.json` |
 | G1 筛选 | `biw-thickness-sensitivity` | **哪些件**值得动（ΔK%/kg） | `sens_rank.csv` |
 | G2 布局 | `biw-overlay-topology` | 在这件上的**哪里**加 | `.dens` + 阈值面积 / 增重 |
+| 报告 | `biw-stiffness-report` | 前处理到 G2 的结果**怎么讲给人听** | 单文件 `report.html` + `report_context.json` |
 | G3 验证 | 不在仓库内 | 真实板 + 偏置 + 焊点后增益多少 | 复算 deck |
 
 G0→G1→G2 由 `plan.py` 串起来，两次交接有门禁：DSA 读回的 K0 与基线差 >1% 就停；
@@ -138,6 +140,9 @@ G2 未收敛时报告只写「候选布局」，不写「刚度提升」。
 | `skills/biw-overlay-topology/scripts/postprocess.py` | `.dens` + `.out` → 阈值面积/等效厚度/增重、`K = T²/(2C)` 迭代曲线 |
 | `skills/biw-optimization-workflow/` | 编排 Skill：G0 基线 → G1 候选件 → G2 叠层布局，用 `plan.json` 钉口径、交接处设门禁（不建模、不解算） |
 | `skills/biw-optimization-workflow/scripts/plan.py` | init / baseline / candidates / overlay-config / gate / report；DSA 基线与 G0 差 >1% 即停 |
+| `skills/biw-stiffness-report/` | 报告 Skill：四张交付表 + 优化产物 → 单文件自包含 HTML（前处理 / 门禁 / G0 / G1 / G2 / 溯源七节，不依赖 ANSA） |
+| `skills/biw-stiffness-report/scripts/collect_context.py` | 唯一的计算层：只吃上游已归一化的 CSV/JSON，出 `report_context.json`；缺数据标 `not_provided` 不用 0 顶 |
+| `skills/biw-stiffness-report/scripts/build_html.py` | 渲染层零算术：内联 CSS + 内联 SVG，门禁 FAIL/WARNING 置顶、PASS 折叠，缺块渲染成虚线空框并写明补哪个参数 |
 | `skills/ansa-spot-weld/` | 焊点 Skill：连接参考库 → 每点挂准层数 → ACM（CHEXA + RBE3） |
 | `skills/ansa-spot-weld/scripts/spot_extract.py` | 连接库扫描：一个 CAD body 一个 PSHELL 组，输出坐标/尺寸/形状（点 vs 条） |
 | `skills/ansa-spot-weld/scripts/spot_audit.py` | 离线核查：每点半径内几块板、最近节点、判定（不需要 ANSA） |
@@ -631,7 +636,35 @@ python skills/ansa-bolt-connection/tests/test_bolt_files.py      # 螺栓输入�
   抽中面批处理里各零件仍是独立划网格、节点不共享，跨件连接得靠上面两个技能或另外定义。
 - 服务端 stdout 必须保持干净（MCP stdio 通道），ANSA 子进程输出重定向到 `logs/ansa_<port>.log`。
 
-## 实测性能（ANSA 23.0.0 / GT 710 / Win10）
+## 实测性能
+
+### 整车批量：389 件钣金件 / 5 mm 目标（2026-12-13，ANSA 24.1.2）
+
+环境：Xeon E5-2667 v3（8 核 16 线程）/ 63.8 GB / Win10；`parallel_batch.py`
+6 进程，项目 `5MM.ansa_mpar` + `5MM.ansa_qual`，抽中面 + 壳网格 + 料厚 + 导出。
+
+| 指标 | 数值 |
+|---|---|
+| 输入 → 交付 | 389 件 `01_钣金件` → **374 个壳网格 deck**（11 件 Skin 失败、4 件回读门禁拒收） |
+| 墙钟 | **61 min**（主批 52 + 5 件补跑 9）→ **6.4 件/min** |
+| 单件耗时 | 中位 **17.0 s**、p90 87.7 s、最长 341 s（99 917 单元的大板） |
+| 单元规模 | 1 560 823 单元，中位 1 576，最大 99 917 |
+| 尺寸达成 | `edge_p50` 中位 **4.89 mm**（目标 5.0），p05–p95 = 4.69–5.05 |
+| 拓扑 | 374/374 单连通块，0 碎块 |
+| 并行效率 | 单进程累计 3.9 h → 6 进程加速 **3.8×**（尾部被大板拖住） |
+
+与 2026-12-05 那批（381 deck）对比：`edge_p50` 中位同为 4.89（4.68–5.06）、最短边
+中位 2.02 mm，两批边长分布几乎重合 → **网格参数与算法可复现**，不是一次调好的。
+
+两条会误伤结论的用法（`SKILL.md` 里都有）：
+
+- **边长门禁要照项目 `.ansa_qual` 取。** 手填 2.5/7.5 时 9/9 试点全挂——最短边
+  2.000–2.021 mm 是网格器对圆角塌陷的下限，项目标准允许；改 0.5/15.0 后 389 件
+  只挂 4 件，且都是真缺陷。
+- **`--stall` 不能太小。** 默认已改 600 s：240 s 会把 143–341 s 的大板误判成卡死，
+  kill 重启三次后放弃（本次实际发生，5 件靠单独补跑才齐）。
+
+### 单机交互（旧机：ANSA 23.0.0 / GT 710 / Win10）
 
 | 操作 | 耗时 |
 |---|---|

@@ -1,0 +1,12 @@
+{
+ "iteration": 42,
+ "design_elements": 38610,
+ "total_area_m2": 12.83,
+ "layer_thickness": 0.6,
+ "thresholds": [
+  {"threshold": 0.3, "elements": 11800, "area_m2": 3.92, "mass_kg": 1.85, "t_equiv_mm": 0.183},
+  {"threshold": 0.5, "elements": 6200, "area_m2": 1.94, "mass_kg": 0.91, "t_equiv_mm": 0.091},
+  {"threshold": 0.7, "elements": 2100, "area_m2": 0.66, "mass_kg": 0.31, "t_equiv_mm": 0.031}
+ ],
+ "history": []
+}

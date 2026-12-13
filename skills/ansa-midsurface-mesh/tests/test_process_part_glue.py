@@ -102,6 +102,41 @@ class _Named:
         self._name = name
 
 
+class TestNonmetalVeto(unittest.TestCase):
+    """A name that says "not sheet metal" has to outrank a thin measurement.
+
+    Eight NVH insulation strips were meshed and four delivered on 2026-12-13
+    because `name_kind` returned "nonmetal" and nobody acted on it.
+    """
+
+    def setUp(self):
+        self.mod = load_module(FakeBase())
+        self.reason = self.mod["nonmetal_reason"]
+        self.kind = self.mod["name_kind"]
+
+    def test_insulation_strip_is_refused(self):
+        kind = self.kind("右前轮罩NVH 绝缘贴条 3")
+        self.assertEqual(kind, "nonmetal")
+        self.assertEqual(self.reason(kind), "nonmetal")
+
+    def test_foam_cover_is_refused(self):
+        self.assertEqual(self.reason(self.kind("泡沫塑料盖")), "nonmetal")
+
+    def test_glass_is_refused(self):
+        self.assertEqual(self.reason(self.kind("前挡风玻璃")), "glass")
+
+    def test_glass_pillar_still_sheet_metal(self):
+        # 后三角窗玻璃立柱 is a real pillar; STRUCT_HINTS keeps it out of the veto.
+        self.assertEqual(self.kind("后三角窗玻璃立柱"), "")
+        self.assertEqual(self.reason(""), "")
+
+    def test_plain_bracket_proceeds(self):
+        self.assertEqual(self.reason(self.kind("托架")), "")
+
+    def test_force_overrides(self):
+        self.assertEqual(self.reason("nonmetal", {"force": True}), "")
+
+
 class TestP0Gates(unittest.TestCase):
     """The three fail-open paths closed in 2026-12-12, tested without ANSA."""
 

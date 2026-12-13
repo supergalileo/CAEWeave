@@ -1,0 +1,8 @@
+{
+ "sens": "fixture.0.sens",
+ "csv": "sens_rank.csv",
+ "k0": 10111.0,
+ "mass_kg": 393.9,
+ "dof": 8583608,
+ "note": "离线测试用的假数据；k0/mass 取自 plan.example.json，不是任何真实项目的结论。"
+}

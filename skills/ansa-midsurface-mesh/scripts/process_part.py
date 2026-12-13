@@ -260,6 +260,25 @@ NAME_RULES = (
 )
 STRUCT_HINTS = ("立柱", "托架", "板", "梁", "柱")
 STD_KINDS = ("fastener", "bushing", "plug")
+# Names that mean "not sheet metal however thin it measures".
+NONMETAL_KINDS = ("nonmetal", "glass")
+
+
+def nonmetal_reason(kind, params=None):
+    """Why the name alone rules this part out, or '' when it may proceed.
+
+    `name_kind` has recognised 绝缘贴条 / 泡沫 / NVH 垫 since the rule table was
+    written, but nothing acted on that verdict: on the 2026-12-13 whole-vehicle
+    run, eight NVH insulation strips went through the geometric test as if they
+    were panels and four were delivered as steel shells (142-169 elements each).
+    A damping strip has no membrane stiffness to model, so a shell deck for one
+    is not a conservative approximation - it is a wrong number.
+
+    `force=True` still overrides it, because a name is evidence, not proof.
+    """
+    if kind in NONMETAL_KINDS and not (params or {}).get("force"):
+        return kind
+    return ""
 
 
 def read_nomenclature(path):
@@ -544,6 +563,17 @@ def run(params):
     # or three Skin attempts to be recognised, it needs its name read.
     log["part_name"] = read_nomenclature(cat)
     log["name_kind"] = name_kind(log["part_name"])
+    nonmetal = nonmetal_reason(log["name_kind"], params)
+    if nonmetal:
+        # Ahead of the geometric test on purpose: measuring first costs a
+        # DetectSolidDescription and three Skin attempts, and the answer would
+        # still be "not a panel".
+        log["status"] = "not_sheet_metal"
+        log["note"] = ("名称判为非金属（%s：%s），不抽中面。"
+                       "确需按薄壁件处理请传 force=True"
+                       % (nonmetal, log["part_name"]))
+        save_model(save, log, params)
+        return log
     std_kind, std_why = standard_part(code, log["part_name"], params)
     if std_kind and not params.get("force"):
         area = solid_area(deck, solid_part)

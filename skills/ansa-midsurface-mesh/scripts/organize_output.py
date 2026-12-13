@@ -21,6 +21,7 @@
     hardware                                    -> 01_紧固件
     done（连通且校验通过）                        -> 02_Skin成功
     done 但连通块 >1 或校验不通过                 -> 07_有疑问_需复核
+    verify_failed（回读门禁拒收，有 deck 但不合格） -> 07_有疑问_需复核
     rescued / rescued_var                       -> 04_Casting成功
     skin_failed                                 -> 05_最终失败（05 与 02 互补，别混）
     not_sheet_metal                             -> 06_非钣金_未纳入
@@ -47,6 +48,10 @@ CLASS = {
     "rescued_var": "04_Casting成功",
     "not_sheet_metal": "06_非钣金_未纳入",
     "skin_failed": "05_最终失败",
+    # The read-back gate is a later stage than Skin, so a rejected deck is not a
+    # Skin failure: something was meshed and exported, it just must not ship.
+    # Without this key those parts came out as "未知状态" and stayed in the root.
+    "verify_failed": "07_有疑问_需复核",
     "timeout": "05_最终失败",
     "casting_partial": "05_最终失败",
     "casting_failed": "05_最终失败",
@@ -58,6 +63,7 @@ DEST = {
     "rescued_var": "04_Casting成功",
     "not_sheet_metal": "06_非钣金_未纳入",
     "skin_failed": "05_最终失败",
+    "verify_failed": "07_有疑问_需复核",
     "timeout": "05_最终失败",
     "casting_partial": "05_最终失败",
     "casting_failed": "05_最终失败",
