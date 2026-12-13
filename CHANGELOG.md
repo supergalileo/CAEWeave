@@ -11,6 +11,23 @@ README / USAGE 不再各自写版本号，改动到这里就同步。
 
 ## 2026-12-13
 
+### 新增：随技能附带 5 mm 网格参数与质量标准（`presets/`）
+
+`SKILL.md` 里的命令示例一直写着 `--mpar <project>/5MM.ansa_mpar`，但仓库里没有
+这两个文件，照着敲的人只能自己造。现在把实测用的那两个原样放进
+`skills/ansa-midsurface-mesh/presets/`：
+
+| 文件 | 内容 | 大小 |
+|---|---|---|
+| `5MM.ansa_mpar` | 5 mm 目标、孔处理分级、`macro perimeters` 周边策略 | 24.9 KB |
+| `5MM.ansa_qual` | 壳单元质量判据（aspect / skew / jacobian / min-max length / 角度 / 三角形占比） | 15.6 KB |
+
+两个文件都是 ANSA 24.1.2 导出的纯 ASCII，**逐字节 sha256 与原文件一致**，且已扫描
+确认不含件号、项目号、客户名、绝对路径或 license 信息，可以公开。
+
+技能侧不设默认：随包只是让示例可跑，质量判据仍以项目自己的 `.ansa_qual` 为准，
+手敲的 `--min-edge` / `--max-edge` 必须与它一致（见 0f 的说明）。
+
 ### 修订：`postprocess.py` 的质量口径摊成两个数
 
 `post8.json` 报 7.596 kg，用它自己导出的 `density8.csv` 逐单元重算（`Σ area×density×0.8×ρ`）

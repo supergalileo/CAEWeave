@@ -105,6 +105,12 @@ below). Never declare a part un-shellable on Skin's verdict alone.
   "file.py|main()"` fails: `cmd.exe` eats the `|`. Keep paths space-free, start the  
   bat from PowerShell.
 - Target element length, and the project's `.ansa_mpar` / `.ansa_qual`.
+  Two generic 5 mm presets ship in `presets/` (`5MM.ansa_mpar`, `5MM.ansa_qual`,
+  ANSA 24.1.2) so the examples below run as written. They are a starting point,
+  not a standard: the quality ranges in the `.ansa_qual` are what governs, and the
+  `--min-edge` / `--max-edge` you type must agree with it (both files are plain
+  ASCII with no project data, so they are safe to diff when a project ships its
+  own).
 - `max_thickness` is a **hard filter, not a clamp** - a wall thicker than it makes  
   Skin return 0 and the part then looks exactly like a solid. Automotive gauges go  
   to 3.5 mm, so 3.0 is too tight for a body-in-white model: use 4.0-6.0.
