@@ -542,18 +542,36 @@ shows grey geometry over the mesh and roughly doubles in size.
 
 **Run the second pass one part per process** when the set is a rescue list, not a  
 handful of brackets: `scripts/casting_batch.py` launches one `ansa64.bat` per part  
-with a hard timeout. The parts that reach this pass are exactly the ones that  
-**hang** rather than fail (`O###`/`O###` foam covers, `O###`/`O###`/`O###` NVH  
-strips), and in a single session the first hang eats the rest of the queue.
+with a hard timeout. What reaches this pass is whatever Skin could not reduce to a  
+mid-surface - brackets and beams whose faces have no usable offset pair - plus  
+anything that **hangs** rather than fails; in a single session the first hang eats  
+the rest of the queue.
+
+Foam covers and NVH strips are **not** second-pass material: the name veto in 0b
+refuses them as `not_sheet_metal` before any measurement, because a shell deck for
+a damping strip is a wrong number rather than a conservative one. (An earlier
+version of this paragraph listed them here; that contradicted 0b.)
 
 ```
 python scripts/casting_batch.py --src <hard_parts> --out <out>/casting \
-    --mpar 5MM.ansa_mpar --qual 5MM.ansa_qual --tol 2.0 --timeout 240
+    --mpar 5MM.ansa_mpar --qual 5MM.ansa_qual --tol 2.0 --timeout 360
 ```
 
 Budget **70 s per part** for `autosurf` (vs 8 s for `middle`). The per-part timeout  
 only needs to cover a slow `thick`, not a hang: even `thick=1.0` finished in 133 s  
 on a 203-face part, so 300 s is generous.
+
+**Measured 2026-12-13, seven Skin failures from the 389-part run:** 5 rescued in
+5-193 s (755-21 713 shells, one block each, gauge spread ≤0.7%), 1 refused fast
+(`thick=-1.00`, no shell), 1 exceeded 360 s and was given up. So the honest budget
+is "seconds for most, minutes for one, and assume one part per rescue list will
+hang" - which is why the timeout is per part and the queue is one process each.
+
+Casting writes **no material**: its decks keep the CAD import placeholder, so they
+are geometry only until 0g's map is applied. `nas_checks` still gates them (edge,
+material closure, islands), and a rescued deck that fails a gate is **not**
+counted as delivered - `make_summary` moves it to 未解决清单 even though its
+status says `rescued`.
 
 ### 0f. Verify before reporting
 

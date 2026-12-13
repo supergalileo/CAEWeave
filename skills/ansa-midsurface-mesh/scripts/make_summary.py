@@ -44,6 +44,17 @@ ORDER = {"done": 0, "rescued": 1, "rescued_var": 2, "hardware": 3,
          "casting_failed": 9, "crash": 10, "timeout": 11, "died": 12,
          "error": 13, "unfinished": 14}
 DELIVERED = ("done", "rescued", "rescued_var")
+
+
+def is_delivered(row):
+    """Delivered = the status says so **and** the read-back gate agreed.
+
+    The two used to disagree: on 2026-12-13 a rescued deck carrying two 0.400 mm
+    edges appeared in 交付清单 and in 校验不通过.csv at the same time. The set was
+    already computed (`done_bad` below) but only written to the second file, so
+    the delivery list still counted a part its own gate had rejected.
+    """
+    return row.get("状态") in DELIVERED and not (row.get("校验") or "").strip()
 COLS = ["零件", "中文名称", "编号", "状态", "是否钣金", "薄壁面积占比", "表面积mm2",
         "判定厚度mm", "是否修复", "中面面数", "其中check桶", "总面数", "壳单元",
         "边长P50", "边长范围", "property", "材料", "ansa", "nas", "耗时s",
@@ -614,7 +625,7 @@ def main():
     rows.sort(key=lambda r: (ORDER.get(r["状态"], 20), str(r["零件"])))
     by_status = collections.Counter(r["状态"] for r in rows)
     done_bad = [r for r in rows if r["状态"] in DELIVERED and r["校验"]]
-    n_delivered = sum(by_status.get(k, 0) for k in DELIVERED)
+    n_delivered = sum(1 for r in rows if is_delivered(r))
 
     def dump(name, subset):
         path = os.path.join(out, name)
@@ -625,8 +636,9 @@ def main():
         return path
 
     p_all = dump("汇总.csv", rows)
-    p_done = dump("交付清单.csv", [r for r in rows if r["状态"] in DELIVERED])
-    p_iss = dump("未解决清单.csv", [r for r in rows if r["状态"] not in DELIVERED + ("hardware",)])
+    p_done = dump("交付清单.csv", [r for r in rows if is_delivered(r)])
+    p_iss = dump("未解决清单.csv",
+                 [r for r in rows if not is_delivered(r) and r["状态"] != "hardware"])
     p_gate = dump("校验不通过.csv", done_bad)
 
     if geom:
@@ -681,7 +693,7 @@ def main():
         print("\n-- gate failures (first 15) --")
         for r in done_bad[:15]:
             print("  %-14s %s" % (r["编号"], r["校验"]))
-    issues = [r for r in rows if r["状态"] not in DELIVERED + ("hardware",)]
+    issues = [r for r in rows if not is_delivered(r) and r["状态"] != "hardware"]
     if issues:
         print("\n-- needs a human: %d --" % len(issues))
         for r in issues[:30]:

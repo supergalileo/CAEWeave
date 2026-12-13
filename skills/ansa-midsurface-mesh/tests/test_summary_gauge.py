@@ -64,5 +64,29 @@ class TestGaugeRule(unittest.TestCase):
                         result["fails"])
 
 
+class TestDeliveryList(unittest.TestCase):
+    """A row its own gate rejected must not be counted as delivered.
+
+    On 2026-12-13 a rescued deck with two 0.400 mm edges sat in 交付清单 and in
+    校验不通过.csv at the same time.
+    """
+
+    def test_gate_failure_keeps_it_out(self):
+        self.assertFalse(SUMMARY.is_delivered(
+            {"状态": "rescued", "校验": "2 条边低于 0.50 mm（最短 0.400 mm）"}))
+
+    def test_clean_rescued_is_delivered(self):
+        self.assertTrue(SUMMARY.is_delivered({"状态": "rescued", "校验": ""}))
+        self.assertTrue(SUMMARY.is_delivered({"状态": "rescued_var", "校验": ""}))
+
+    def test_done_is_delivered(self):
+        self.assertTrue(SUMMARY.is_delivered({"状态": "done", "校验": ""}))
+
+    def test_non_delivered_statuses_are_not(self):
+        for status in ("verify_failed", "skin_failed", "timeout", "casting_failed",
+                       "not_sheet_metal"):
+            self.assertFalse(SUMMARY.is_delivered({"状态": status, "校验": ""}), status)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
