@@ -428,15 +428,28 @@ def sibling(name, params=None):
 
 
 def save_model(path, log, params, key="saved"):
-    """Save through a staging name, publish only when the file is complete."""
+    """Save through a staging name, publish only when the file is complete.
+
+    The parent folder is created here rather than trusted: `base.SaveAs` to a
+    path whose folder does not exist is a silent no-op, so the failure surfaced
+    later as "staging file missing" from publish - a message that points at the
+    staging helper instead of the missing directory. The export path already did
+    its own makedirs; this one did not.
+    """
     if not path:
         return None
     delivery = sibling("delivery_io", params)
+    parent = os.path.dirname(path)
+    if parent:
+        os.makedirs(parent, exist_ok=True)
     if delivery is None:                      # skill folder not found: old path
         base.SaveAs(path)
         log[key] = path
         return path
     staged = delivery.staging_path(path)
+    staged_parent = os.path.dirname(staged)
+    if staged_parent:
+        os.makedirs(staged_parent, exist_ok=True)
     try:
         base.SaveAs(staged)
         delivery.publish(staged, path)

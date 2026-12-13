@@ -79,6 +79,15 @@ class TestGlue(unittest.TestCase):
         self.assertEqual(log["saved"], final)
         self.assertEqual([f for f in os.listdir(self.dir) if ".__stage_" in f], [])
 
+    def test_save_model_creates_a_missing_folder(self):
+        # SaveAs to a folder that does not exist is a silent no-op in ANSA, so
+        # the old code failed later with "staging file missing".
+        nested = os.path.join(self.dir, "not", "there", "yet", "A002.ansa")
+        log = {}
+        self.mod["save_model"](nested, log, {"scripts_dir": SCRIPTS})
+        self.assertTrue(os.path.isfile(nested))
+        self.assertEqual(log["saved"], nested)
+
     def test_failed_save_is_preserved_not_published(self):
         self.base.fail = True
         final = os.path.join(self.dir, "A001.ansa")

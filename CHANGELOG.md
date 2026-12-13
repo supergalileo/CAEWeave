@@ -46,8 +46,18 @@ README / USAGE 不再各自写版本号，改动到这里就同步。
 顺带把另一个会话的 `biw-stiffness-report` 一并提交（README/CHANGELOG 已经引用了它，
 不提交会让仓库指向不存在的目录）；提交前跑了它的测试，53 checks 全绿。
 
-测试：技能内 166 → 179 checks（新增 `test_organize_output.py` 7 条、
-`TestNonmetalVeto` 6 条）。
+**4. 端到端一验又抓出一处：`save_model` 不建父目录。** 上面那条否决路径第一次
+真跑时炸出 `FileNotFoundError: staging file missing`——`base.SaveAs` 对不存在的
+目录是**静默 no-op**，错误却由 `publish` 抛出，指向 staging 而不是缺目录。
+导出路径本来有 `makedirs`，`save_model` 没有。批量里因为 `out_dir` 先建好了，
+所以一直没暴露。已在 `save_model` 补父目录（两处：最终路径与 staging 路径）。
+
+实测确认否决生效：`A0072100102`（车身底部右侧前边梁NVH 绝缘贴条 58）现在
+**0.39 s** 返回 `status=not_sheet_metal`、模型未改动、只落 `.ansa` 不落 `.nas`；
+同一件改造前是 142 单元壳网格 deck、耗时约 10 s。
+
+测试：技能内 166 → 180 checks（新增 `test_organize_output.py` 7 条、
+`TestNonmetalVeto` 6 条、`save_model` 建父目录 1 条）。
 
 ### 实测：整车 389 件 5 mm 网格，6 进程 61 min（并纠正两处用法）
 
