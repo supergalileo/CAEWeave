@@ -44,6 +44,22 @@ README / USAGE 不再各自写版本号，改动到这里就同步。
 `TestIslandGate`(3)、`TestP0Gates`(8)、`TestPlaceholderGauge`(6)，全部离线、
 不占 license。
 
+**实跑验证（2026-12-13）**：拿 `BIW_run_20261205/07_网格` 那 381 个真实 `.nas`
+回扫，再起 ANSA 24.1.2 做三件端到端。
+
+| 检查 | 结果 |
+|---|---|
+| 381 件新旧门禁对比 | 旧 379 过 / 新 378 过 → **误杀 0 件** |
+| 唯一新增失败 | `A0072600194__B0372`：2 单元 / 0.07% 面积的碎块，旧门禁放行过；同件的 `A0072600194` 本来就因 2 个折皱四边形失败 → 真碎块 |
+| T=1.0 门禁 | 381 件 `placeholder_gauge` 全 0（料厚都测到了），0 影响 |
+| 材料默认 | 381 件 MAT1 **全部**是 `210000. / 0.3 / 7.85-9`，且仓里无 `materials.json` → 新默认会整批拒发。不是误杀：这批从来没绑定过项目材料 |
+| 端到端 A：同一 CATPart，不给材料表 | `status=error` 命中新规则；交付路径全空，无 `.nas` / `.ansa` |
+| 端到端 B：给 `materials.json`（NU=0.29） | `done` + `material_proved:true` + `solver_ready:true`；导出 `.nas` 回读 `NU=0.29`（旧批次同件 0.30） |
+| 端到端 C：只 `save` 不给 `nas` | `ok:true`，只落 `.ansa`，`solver_ready:false` —— 预处理模式按设计放行 |
+
+**仍未验**：多 ANSAPART（手上没有两实体的 CATPart，只有离线单测）、
+casting / rescue 两条补救路径。
+
 ### 新增：第十个技能 `biw-optimization-workflow`（编排，只做流程不做力学）
 
 前两个技能各自完整，但中间那段一直是人肉：从 `sens_rank.csv` 挑 PID、手填进叠层 config、
