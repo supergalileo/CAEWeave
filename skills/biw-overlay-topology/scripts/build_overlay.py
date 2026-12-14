@@ -47,6 +47,7 @@ import sys
 SHELL_CARDS = ("CQUAD4", "CTRIA3")
 UNSUPPORTED_SHELLS = ("CQUAD8", "CTRIA6", "CQUADR", "CTRIAR", "CQUAD", "CTRIA")
 CASE_ONLY = ("CEND", "CASE", "CMETHOD", "CSET", "CSIZE")
+DRESP_CARDS = ("DRESP1", "DRESP2", "DRESP3")   # 响应号共用命名空间
 DENSITY_RANGE = (1e-11, 1e-6)      # t/mm³：钢 7.85e-9，铝 2.7e-9
 
 
@@ -318,21 +319,29 @@ def response_kind(lines, rid):
     return None
 
 
-def free_ids(lines, prefix, start=1):
+def used_ids(lines, prefixes):
+    """收集给定卡片类型已占用的 ID（自由格式与定列都认）。"""
     used = set()
     for s in lines:
         k, _ = card_of(s)
-        if k != prefix:
+        if k not in prefixes:
             continue
         try:
-            parts = [p.strip() for p in s.split(",")]
-            used.add(int(parts[1]) if len(parts) > 1 else int(fields_of(s, 1)[0]))
+            used.add(int(s.split(",")[1]) if "," in s[:8] else int(fields_of(s, 1)[0]))
         except Exception:
             pass
+    return used
+
+
+def first_free(used, start=1):
     i = start
     while i in used:
         i += 1
     return i
+
+
+def free_ids(lines, prefix, start=1):
+    return first_free(used_ids(lines, (prefix,)), start)
 
 
 def inject_control(lines, rid_obj, rid_con, sub_id):
@@ -427,10 +436,16 @@ def build(cfg, lines, coords, pshell, mats, shells, max_eid, sub_id, reuse_obj=N
     mindim = float(cfg.get("mindim", 20.0))
     desmax = int(desmax_for(cfg))
 
-    # 模型自带一个指向 COMP 的 DESOBJ 时直接复用它：再新增一条 DRESP1 comp 会留下
-    # 谁也引用不到的孤儿响应，DESOBJ 与 DRESP1 也会指向两个不同的号。
-    rid_obj = int(reuse_obj) if reuse_obj is not None else free_ids(lines, "DRESP1", 1)
-    rid_con = free_ids(lines, "DCONSTR", rid_obj + 1)
+    # 三个 ID 分属两个命名空间，别混：
+    #   DRESP1/2/3 的**响应号**共用一套（OptiStruct 要求唯一）；
+    #   DCONSTR 的 SID 是另一套（DESGLB 指向它）。
+    # 旧版 rid_con 只在 DCONSTR 里找空闲、却同时拿来当 VOLFRAC 的响应号，
+    # 模型里已有 `DRESP1 6 DISP` 时会生成 `DRESP1 6 VOLFRAC`，撞号。
+    dresp_used = used_ids(lines, DRESP_CARDS)
+    rid_obj = int(reuse_obj) if reuse_obj is not None else first_free(dresp_used, 1)
+    dresp_used.add(rid_obj)
+    rid_volfrac = first_free(dresp_used, rid_obj + 1)
+    rid_con = free_ids(lines, "DCONSTR", 1)
     dtpl_id = free_ids(lines, "DTPL", 1)
 
     body, notes = inject_control(lines, rid_obj, rid_con, sub_id)
@@ -452,8 +467,8 @@ def build(cfg, lines, coords, pshell, mats, shells, max_eid, sub_id, reuse_obj=N
                 out.append(f8("+") + f8("MEMBSIZ") + f8(mindim))
             if reuse_obj is None:
                 out.append("DRESP1,%d,comp,COMP" % rid_obj)
-            out.append("DRESP1,%d,volfrac,VOLFRAC" % rid_con)
-            out.append("DCONSTR,%d,%d,,%s" % (rid_con, rid_con, volfrac))
+            out.append("DRESP1,%d,volfrac,VOLFRAC" % rid_volfrac)
+            out.append("DCONSTR,%d,%d,,%s" % (rid_con, rid_volfrac, volfrac))
             out.append("DOPTPRM,DESMAX,%d" % desmax)
             out.append(s)
             continue
@@ -462,7 +477,8 @@ def build(cfg, lines, coords, pshell, mats, shells, max_eid, sub_id, reuse_obj=N
                      max_eid_old=max_eid, max_eid_new=eid, notes=notes,
                      thickness=t, volfrac=volfrac, mindim=mindim, desmax=desmax,
                      mode=mode, dropped=drop,
-                     rid_obj=rid_obj, rid_con=rid_con, dtpl_id=dtpl_id)
+                     rid_obj=rid_obj, rid_volfrac=rid_volfrac, rid_con=rid_con,
+                     dtpl_id=dtpl_id)
 
 
 def self_check(path, info, eid_map):
@@ -536,8 +552,39 @@ def self_check(path, info, eid_map):
     elif not sol[0].upper().startswith("SOL 200"):
         problems.append("求解类型是 %r，不是 SOL 200：DTPL/DESOBJ 会被忽略，"
                         "静力学跑完也不产 .dens" % sol[0])
+
+    # DRESP1/2/3 的响应号共用一套命名空间；撞号在 OptiStruct 里是硬错，
+    # 而「卡片数量都对」的自检看不出来（旧版 rid_con 就踩在这里）。
+    dresp_seen, dresp_dup = {}, []
+    for s in lines:
+        k, _ = card_of(s)
+        if k not in DRESP_CARDS:
+            continue
+        try:
+            rid = int(fields_of(s, 1)[0])
+        except Exception:
+            continue
+        if rid in dresp_seen:
+            dresp_dup.append((rid, dresp_seen[rid], k))
+        else:
+            dresp_seen[rid] = k
+    if dresp_dup:
+        problems.append("DRESP 响应号重复：%s（DRESP1/2/3 共用命名空间）" % dresp_dup[:5])
+    want_vf = info.get("rid_volfrac")
+    if want_vf is not None and dresp_seen.get(int(want_vf)) != "DRESP1":
+        problems.append("VOLFRAC 响应 %s 缺失" % want_vf)
+    if want_vf is not None and info.get("rid_obj") == want_vf:
+        problems.append("COMP 与 VOLFRAC 用了同一个响应号 %s" % want_vf)
+
+    if len(desglb) == 1:
+        m = re.search(r"DESGLB\s*=?\s*(\d+)", desglb[0].upper())
+        want_c = info.get("rid_con")
+        if m and want_c is not None and int(m.group(1)) != int(want_c):
+            problems.append("DESGLB 指向 %s，不是本技能生成的 DCONSTR %d"
+                            % (m.group(1), want_c))
     return problems, dict(n_new=n_new, dtpl=len(dtpl), desobj=desobj_hits,
-                          desglb=desglb, sol=sol[0] if sol else None)
+                          desglb=desglb, sol=sol[0] if sol else None,
+                          dresp_ids=sorted(dresp_seen))
 
 
 def main(argv=None):

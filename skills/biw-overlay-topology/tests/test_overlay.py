@@ -162,7 +162,7 @@ def test_build(tmp):
 
     check("SOL 101 换成 SOL 200", "SOL 200" in body and "SOL 101" not in body)
     check("DENSITY(OPTI) 已注入", "DENSITY, OPTI, DES, TOPO, YES" in body)
-    check("DESGLB 已注入", "DESGLB = 2" in body)
+    check("DESGLB 已注入", any(s.strip().upper().startswith("DESGLB") for s in lines))
     check("DESOBJ 只在目标工况里且仅一处",
           [s.strip() for s in lines if s.strip().upper().startswith("DESOBJ")] == ["DESOBJ = 1"])
 
@@ -319,6 +319,14 @@ def test_modes_and_ids(tmp):
     txt = "\n".join(read(cfg3["out"]))
     check("新目标响应避开 1 号", "DRESP1,1,comp,COMP" not in txt
           and "DRESP1,2,comp,COMP" in txt, txt[-300:])
+    # VOLFRAC 的响应号也必须避开 DCONSTR 里已有的 2，并且与 COMP 不同
+    check("VOLFRAC 响应号避开 COMP 与已有响应",
+          "DRESP1,3,volfrac,VOLFRAC" in txt and "DRESP1,2,volfrac" not in txt, txt[-300:])
+    check("DCONSTR 新 SID 避开已有的 2", "DCONSTR,1," in txt, txt[-300:])
+    summ3 = json.loads(Path(cfg3["out"]).with_name("topo_summary.json")
+                       .read_text(encoding="utf-8"))
+    check("自检记录 DRESP 响应号", summ3["self_check"].get("dresp_ids") == [1, 2, 3],
+          summ3["self_check"].get("dresp_ids"))
 
 
 def test_mass_budget(tmp):

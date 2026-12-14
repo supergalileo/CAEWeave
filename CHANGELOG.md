@@ -153,6 +153,41 @@ SOL 卡（OptiStruct 默认 SOL 101），于是生成的 deck 里 DTPL/DESOBJ/DE
 > 这个键；`references/overlay-topology.md` 的板弯曲刚度一律是 `2D` vs `8D`，
 > 没有 `4D`（`4D` 是 2026-12-12 提交 `a034b65c` 之前的旧错误，已修）。
 
+### 修：DRESP 响应号只查一种卡片，会撞已有响应
+
+外部评审第二轮指出的，复现成立。
+
+`rid_con` 原本这样分配：
+
+```python
+rid_con = free_ids(lines, "DCONSTR", rid_obj + 1)
+```
+
+但它同时被当成 **`DRESP1 VOLFRAC` 的响应号**和 `DCONSTR` 的 SID。而查找空闲号时
+只查了 `DCONSTR`，没查 `DRESP1/2/3`。复现：
+
+| 模型已有 | 生成结果（修复前） |
+|---|---|
+| `DRESP1 5 COMP`、`DRESP1 6 DISP`、无 `DCONSTR` | `DRESP1,6,volfrac,VOLFRAC` ← 与 DISP 撞号 |
+
+OptiStruct 的 `DRESP1/2/3` 共用一套响应号命名空间，撞号是硬错；而「卡片数量都对」
+的自检看不出来。
+
+改法：
+
+- 响应号与约束 SID 分成两套分配器：`used_ids(lines, DRESP_CARDS)` 收 DRESP1/2/3 全部占用号，
+  `first_free()` 顺延；`DCONSTR` 的 SID 仍走自己的命名空间（`DESGLB` 指向它）。
+- `COMP`（`rid_obj`）与 `VOLFRAC`（`rid_volfrac`）**分别分配**，后者在 `rid_obj` 之后顺延。
+- `DCONSTR` 行改成 `DCONSTR,SID,RID,,lower`，RID 指 `rid_volfrac`（原来 SID 与 RID 同号，
+  是因为两者恰好相等才没暴露）。
+- `self_check` 新增：DRESP 响应号全局唯一、VOLFRAC 响应存在、COMP 与 VOLFRAC 不同号、
+  `DESGLB` 的值指向本技能的 DCONSTR。
+
+复现用例修复后：复用 `DESOBJ=5`，VOLFRAC 用 7（跳过已有 5、6），DCONSTR SID 用 1，
+`DESGLB = 1`，自检通过。
+
+测试 overlay 80 → 83 checks（VOLFRAC 避开已有响应、DCONSTR SID 避开、`dresp_ids` 记录）。
+
 
 ## 2026-12-13
 
