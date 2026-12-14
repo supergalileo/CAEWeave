@@ -113,6 +113,46 @@ SOL 卡（OptiStruct 默认 SOL 101），于是生成的 deck 里 DTPL/DESOBJ/DE
 测试 overlay 57 → 72 checks（自由格式、混合格式、无 SOL、自检抓 SOL 101、
 `nz_min` 滤空与保留、`dropped` 统计、summary 缺 `max_eid_old`）。
 
+### 修：`DESOBJ` 只数数量不看指向 + 多材料质量预算静默折算
+
+外部评审指出的两条，核对后都成立。
+
+**1. 模型自带 `DESOBJ` 时，「保留原值」会优化错目标**
+
+`subcases()` 原本只记 `desobj=True/False`，`inject_control` 见到 true 就原样保留。
+如果原 DESOBJ 指向的是位移响应，生成的 deck 里 `DENSITY` 照写、`.dens` 照出，
+但优化器最小化的是位移不是柔度 —— 密度分布错得很安静。`self_check` 只数
+「DESOBJ 恰好一处」，照样通过。
+
+改法：
+
+- `subcases()` 记下 DESOBJ **指向的响应号**，`response_kind()` 再去 DRESP1 里查类型；
+- 指向非 COMP → 直接报错，说明会按原目标优化；
+- 指向 COMP → 复用原响应号，**不再新建 `DRESP1 comp`**（否则留一条谁也引用不到的孤儿响应，
+  DESOBJ 与 DRESP1 还会指向两个号）；
+- `self_check` 改为核「DESOBJ 的值 == 本技能的 rid_obj」，不再只数卡片。
+
+**2. 钢铝混排时 `mass_kg_target` 折算成体积分数是不等价的**
+
+`VOLFRAC` 约束的是体积占比，质量是 `Σρ·V·ρ_mat`。只有所有单元同密度才等价，
+而优化器不会给均匀解 —— 它会把材料优先放到位刚度高的地方，钢铝密度差 2.9 倍，
+最终质量偏离目标。
+
+改法：单材料设计域仍按 kg 折算（精确）；**多材料 + `mass_kg_target` 直接报错**，
+给出两条出路（改给 `volume_fraction` 并用 `mass_density_kg` 复核，或按材料拆批次）。
+
+**3. `nz_min` 的文档默认值与代码不一致**
+
+代码 `box.get("nz_min", 0.0)` 是「不写不滤」，SKILL 却写「默认 0.5」。
+统一为：不写时不滤，`config.example.json` 的示例给 0.5。
+
+测试 overlay 72 → 80 checks（DESOBJ 指向 DISP 被拒 / 指向 COMP 复用 / 自检抓
+指向错 / 多材料预算被拒 / 单材料折算仍精确）。
+
+> 同批评审里提到的另外两条核对后不成立，未改：配置文件里没有 `horizontal_only`
+> 这个键；`references/overlay-topology.md` 的板弯曲刚度一律是 `2D` vs `8D`，
+> 没有 `4D`（`4D` 是 2026-12-12 提交 `a034b65c` 之前的旧错误，已修）。
+
 
 ## 2026-12-13
 

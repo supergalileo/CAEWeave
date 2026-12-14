@@ -277,14 +277,18 @@ def material_groups(picked, pshell):
 
 
 def subcases(lines):
-    """{sub id: {'has_spc','has_load','line','desobj'}}"""
+    """{sub id: {'has_spc','has_load','line','desobj'}}。
+
+    `desobj` 记的是**指向的响应号**（None = 没有），不是 bool：
+    光知道「有 DESOBJ」不够，还得知道它指向哪个响应，否则会把原目标当成本技能的目标。
+    """
     found, cur = {}, None
     for i, s in enumerate(lines):
         u = s.strip().upper()
         if u.startswith("SUBCASE"):
             m = re.search(r"SUBCASE\s*=?\s*(\d+)", u)
             cur = int(m.group(1)) if m else len(found) + 1
-            found[cur] = dict(has_spc=False, has_load=False, line=i, desobj=False)
+            found[cur] = dict(has_spc=False, has_load=False, line=i, desobj=None)
             continue
         if cur is None:
             continue
@@ -293,10 +297,25 @@ def subcases(lines):
         elif u.startswith("LOAD"):
             found[cur]["has_load"] = True
         elif u.startswith("DESOBJ"):
-            found[cur]["desobj"] = True
+            m2 = re.search(r"DESOBJ(?:\([A-Z]+\))?\s*=?\s*(\d+)", u)
+            found[cur]["desobj"] = int(m2.group(1)) if m2 else -1
         elif u.startswith("BEGIN"):
             cur = None
     return found
+
+
+def response_kind(lines, rid):
+    """DRESP1 的响应类型（`DRESP1,ID,LABEL,RTYPE`）；找不到返回 None。"""
+    for s in lines:
+        if card_of(s)[0] != "DRESP1":
+            continue
+        try:
+            f = fields_of(s, 4)
+            if int(f[0]) == int(rid):
+                return f[2].strip().upper()
+        except Exception:
+            pass
+    return None
 
 
 def free_ids(lines, prefix, start=1):
@@ -330,8 +349,18 @@ def inject_control(lines, rid_obj, rid_con, sub_id):
     if not subs[sub_id]["has_spc"] or not subs[sub_id]["has_load"]:
         raise SystemExit("SUBCASE %d 缺 %s，无法作为优化目标"
                          % (sub_id, "SPC" if not subs[sub_id]["has_spc"] else "LOAD"))
-    if subs[sub_id]["desobj"]:
-        notes.append("模型已自带 DESOBJ，保留原值")
+    old_obj = subs[sub_id]["desobj"]
+    if old_obj is not None:
+        kind = response_kind(lines, old_obj)
+        if kind != "COMP":
+            raise SystemExit(
+                "SUBCASE %d 已自带 DESOBJ = %s（%s），不是柔度目标。\n"
+                "保留它只会按原目标优化：DENSITY 照样出、密度分布却是错的，"
+                "而自检只看卡片数量，看不出来。\n"
+                "先删掉模型里的 DESOBJ / DRESP1，或让它指向 COMP 后再生成。"
+                % (sub_id, old_obj,
+                   "响应类型 %s" % kind if kind else "找不到对应 DRESP1"))
+        notes.append("模型已有 DESOBJ = %d 且指向 COMP，保留原值" % old_obj)
 
     seen_sol = False
     cur = None
@@ -354,7 +383,7 @@ def inject_control(lines, rid_obj, rid_con, sub_id):
             cur = int(m.group(1)) if m else cur
             out.append(s)
             # DESOBJ 只进目标工况，别按"哪行有输出请求"来插
-            if cur == sub_id and not subs[sub_id]["desobj"]:
+            if cur == sub_id and old_obj is None:
                 out.append("   DESOBJ = %d" % rid_obj)
             continue
         if u.startswith("BEGIN"):
@@ -373,7 +402,7 @@ def desmax_for(cfg):
     return 80 if mode == "final" else 8
 
 
-def build(cfg, lines, coords, pshell, mats, shells, max_eid, sub_id):
+def build(cfg, lines, coords, pshell, mats, shells, max_eid, sub_id, reuse_obj=None):
     picked, mode, drop = select_shells(shells, coords, cfg)
     if not picked:
         raise SystemExit("选定区域为空：检查 region/pids")
@@ -398,7 +427,9 @@ def build(cfg, lines, coords, pshell, mats, shells, max_eid, sub_id):
     mindim = float(cfg.get("mindim", 20.0))
     desmax = int(desmax_for(cfg))
 
-    rid_obj = free_ids(lines, "DRESP1", 1)
+    # 模型自带一个指向 COMP 的 DESOBJ 时直接复用它：再新增一条 DRESP1 comp 会留下
+    # 谁也引用不到的孤儿响应，DESOBJ 与 DRESP1 也会指向两个不同的号。
+    rid_obj = int(reuse_obj) if reuse_obj is not None else free_ids(lines, "DRESP1", 1)
     rid_con = free_ids(lines, "DCONSTR", rid_obj + 1)
     dtpl_id = free_ids(lines, "DTPL", 1)
 
@@ -419,7 +450,8 @@ def build(cfg, lines, coords, pshell, mats, shells, max_eid, sub_id):
                 out.append(f8("DTPL") + f8(dtpl_id + i // 6) + f8("PSHELL")
                            + "".join(f8(p) for p in plist[i:i + 6]))
                 out.append(f8("+") + f8("MEMBSIZ") + f8(mindim))
-            out.append("DRESP1,%d,comp,COMP" % rid_obj)
+            if reuse_obj is None:
+                out.append("DRESP1,%d,comp,COMP" % rid_obj)
             out.append("DRESP1,%d,volfrac,VOLFRAC" % rid_con)
             out.append("DCONSTR,%d,%d,,%s" % (rid_con, rid_con, volfrac))
             out.append("DOPTPRM,DESMAX,%d" % desmax)
@@ -486,6 +518,15 @@ def self_check(path, info, eid_map):
         problems.append("没有 DTPL 卡片")
     if len(desobj_hits) != 1:
         problems.append("DESOBJ 应恰好 1 处，实际 %d：%s" % (len(desobj_hits), desobj_hits))
+    else:
+        m = re.search(r"DESOBJ(?:\([A-Z]+\))?\s*=?\s*(\d+)", desobj_hits[0].upper())
+        want = info.get("rid_obj")
+        if not m:
+            problems.append("DESOBJ 读不出响应号：%r" % desobj_hits[0])
+        elif want is not None and int(m.group(1)) != int(want):
+            # 数量对、指向错 —— 密度照出，布局却是按原目标优化的
+            problems.append("DESOBJ 指向响应 %s，不是本技能的 COMP 响应 %d"
+                            % (m.group(1), want))
     if len(desglb) != 1:
         problems.append("DESGLB 应恰好 1 处，实际 %d" % len(desglb))
 
@@ -577,6 +618,18 @@ def main(argv=None):
         # 只在这里换算：面积与密度都是本技能自己读出来的，换算才可查
         if mass_kg <= 0:
             raise SystemExit("给的是质量预算，但全保留质量算出来是 0（检查 MAT1 密度）")
+        if len(groups) > 1:
+            # VOLFRAC 约束的是体积占比。密度不同时，优化器会把材料优先放到位刚度/体积高
+            # 的地方，最终质量 ≠ 目标（钢 7.85 对铝 2.7，差 2.9 倍）。
+            # 只有「所有单元同密度」的均匀解才等价，而优化器不会给均匀解。
+            rhos = sorted({mats.get(m) or 0.0 for m in groups})
+            raise SystemExit(
+                "设计域含 %d 种材料（RHO %s t/mm³），%s kg 的质量预算不能折算成体积分数。\n"
+                "VOLFRAC 约束的是体积占比，优化器会把材料优先放到位刚度高的地方，"
+                "最终质量与目标不相等。两条出路：\n"
+                "  1) 改给 budget.volume_fraction，并用 postprocess 的 mass_density_kg 复核实际质量；\n"
+                "  2) 按材料拆批次（selection=pids 每次只给同一种材料的件），单材料折算才是精确的。"
+                % (len(groups), rhos, float(target_kg)))
         volfrac = float(target_kg) / mass_kg
         if volfrac > 1.0:
             raise SystemExit("质量预算 %.3f kg 超过全保留质量 %.3f kg" % (target_kg, mass_kg))
@@ -620,7 +673,10 @@ def main(argv=None):
     if not dst:
         raise SystemExit("没有输出路径：加 --out 或在 config 里写 out")
 
-    out, info = build(cfg, lines, coords, pshell, mats, shells, max_eid, sub_id)
+    out, info = build(cfg, lines, coords, pshell, mats, shells, max_eid, sub_id,
+                      reuse_obj=(subs[sub_id]["desobj"]
+                                 if response_kind(lines, subs[sub_id]["desobj"]) == "COMP"
+                                 else None))
     os.makedirs(os.path.dirname(os.path.abspath(dst)), exist_ok=True)
     with open(dst, "w", encoding="ascii", errors="ignore") as fh:
         fh.write("\n".join(out) + "\n")

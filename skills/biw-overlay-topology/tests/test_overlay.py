@@ -322,22 +322,81 @@ def test_modes_and_ids(tmp):
 
 
 def test_mass_budget(tmp):
-    """编排层只给 kg 预算；换算体积分数必须由本技能自己做并留痕。"""
+    """编排层只给 kg 预算；换算体积分数必须由本技能自己做并留痕。
+
+    但 VOLFRAC 是体积约束，只有单材料时 kg -> 体积分数才精确。
+    钢铝混排时静默折算会让最终质量偏离目标（2026-12-14 改）。
+    """
     bo = load("build_overlay.py")
-    cfgp, cfg = make_case(tmp, {"budget": {"mode": "volume", "mass_kg_target": 0.05}})
+
+    # 单材料（只选钢件 PID 10）→ 折算精确
+    cfgp, cfg = make_case(tmp, {"budget": {"mode": "volume", "mass_kg_target": 0.05},
+                                "selection": "pids", "pids": [10]})
     rc, _o, err = run(bo, cfgp)
-    check("质量预算模式能生成", rc == 0, (rc, err))
+    check("单材料质量预算能生成", rc == 0, (rc, err))
     summ = json.loads(Path(cfg["out"]).with_name("topo_summary.json").read_text(encoding="utf-8"))
     # 摘要里的 mass_full 是四舍五入过的，所以用乘积回验而不是拿它反除
-    check("kg -> 体积分数换算正确",
+    check("单材料 kg -> 体积分数换算正确",
           abs(summ["budget"]["volume_fraction"] * summ["mass_full_kg"] - 0.05) < 2e-3,
           (summ["budget"], summ["mass_full_kg"]))
     check("预算质量落在 0.05 kg", abs(summ["mass_budget_kg"] - 0.05) < 2e-3,
           summ["mass_budget_kg"])
 
-    cfgp2, _c2 = make_case(tmp, {"budget": {"mode": "volume", "mass_kg_target": 9.0}})
+    # 钢 + 铝混排 → 拒绝，并给出两条出路
+    cfgp3, _c3 = make_case(tmp, {"budget": {"mode": "volume", "mass_kg_target": 0.05}})
+    rc3, _o3, err3 = run(bo, cfgp3)
+    check("多材料质量预算被拒", rc3 is None and "种材料" in (err3 or ""), err3)
+    check("拒绝时给出 volume_fraction 与拆批次两条路",
+          err3 and "volume_fraction" in err3 and "拆批次" in err3, err3)
+
+    # 单材料下超预算仍然要拦
+    cfgp2, _c2 = make_case(tmp, {"budget": {"mode": "volume", "mass_kg_target": 9.0},
+                                 "selection": "pids", "pids": [10]})
     rc2, _o2, err2 = run(bo, cfgp2)
     check("预算超过全保留质量时报错", rc2 is None and "超过" in (err2 or ""), err2)
+
+
+def test_desobj_guard(tmp):
+    """模型自带 DESOBJ 时必须核**指向**，不能只管卡片数量。
+
+    静默保留原 DESOBJ：密度照出、DENSITY 照写，但优化目标是别人（比如位移），
+    布局全错，而自检只看「DESOBJ 恰好一处」——这条是 2026-12-14 补的。
+    """
+    bo = load("build_overlay.py")
+
+    def deck_with_desobj(rid, rtype):
+        L = ["SOL 200", "CEND", "SUBCASE 1", "   SPC = 1", "   LOAD = 2",
+             "   DESOBJ = %d" % rid, "BEGIN BULK"]
+        L += bulk_body()
+        L += [f8("DRESP1") + f8(rid) + f8("r%d" % rid) + f8(rtype),
+              f8("SPC1") + f8(1) + f8("123456") + f8(5) + f8(6),
+              f8("FORCE") + f8(2) + f8(1) + f8(0) + f8(100.0) + f8(0.0) + f8(0.0) + f8(1.0),
+              "ENDDATA"]
+        return L
+
+    # 原 DESOBJ 指向位移 → 拒绝
+    cfgp, _cfg = make_case(tmp, deck=deck_with_desobj(5, "DISP"))
+    rc, _o, err = run(bo, cfgp)
+    check("原 DESOBJ 指向 DISP 时拒绝", rc is None and "不是柔度目标" in (err or ""), err)
+    check("拒绝时说明会按原目标优化", err and "密度分布却是错的" in err, err)
+
+    # 原 DESOBJ 指向 COMP → 允许保留，并留 note
+    cfgp2, cfg2 = make_case(tmp, deck=deck_with_desobj(5, "COMP"),
+                            over=dict(out=str(Path(tmp) / "t2.fem")))
+    rc2, out2, err2 = run(bo, cfgp2)
+    check("原 DESOBJ 指向 COMP 时允许", rc2 == 0, (rc2, err2, out2[-300:]))
+    check("保留原 DESOBJ 并说明", "指向 COMP，保留原值" in out2, out2[-400:])
+    lines = read(cfg2["out"])
+    desobj = [s.strip() for s in lines if "DESOBJ" in s.upper()]
+    check("没有重复插 DESOBJ", len(desobj) == 1 and desobj[0].upper().endswith("= 5"), desobj)
+
+    # 自检必须抓「数量对但指向错」
+    bad = Path(tmp) / "wrong.fem"
+    src = read(cfg2["out"])
+    bad.write_text("\n".join(s.replace("DESOBJ = 5", "DESOBJ = 999") for s in src) + "\n")
+    info = dict(picked=[(1, [1, 2, 3, 4], 9001, 1.0)], pid_of_mid={5: 9001}, rid_obj=1)
+    probs, _st = bo.self_check(str(bad), info, {})
+    check("自检抓出 DESOBJ 指向错", any("DESOBJ 指向响应" in p for p in probs), probs)
 
 
 def test_postprocess(tmp):
@@ -518,7 +577,7 @@ def main():
     tests = (test_build, test_desobj_without_output_requests, test_multiple_subcases, test_mass_budget,
              test_include, test_large_field, test_unsupported, test_config_guards,
              test_modes_and_ids, test_postprocess, test_free_format, test_no_sol_card,
-             test_dropped_counts, test_postprocess_requires_max_eid_old)
+             test_dropped_counts, test_postprocess_requires_max_eid_old, test_desobj_guard)
     for fn in tests:
         with tempfile.TemporaryDirectory() as tmp:
             try:

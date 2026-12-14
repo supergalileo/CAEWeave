@@ -38,7 +38,7 @@ agent_created: true
 | 目标工况 | `target_subcase`；只有一个 SUBCASE 时可省略 | 多工况不指定就直接报错 |
 | 候选区域 | `region` 盒（x/y/z + 是否只要水平板）或 `pids` 白名单；两者都配必须写 `selection` | 用 `--dry-run` 打印候选面积与质量，让用户确认 |
 | 加强层厚度 | 单层 t（常 0.6–1.0 mm） | 问用户，不要默认 1.5 |
-| 质量预算 | `budget.volume_fraction`（0.05–0.20 才现实）；体积分数 ≠ 质量比例 | 全保留质量会被打印出来，按 kg 预算反推 |
+| 质量预算 | `budget.volume_fraction`（0.05–0.20 才现实）；体积分数 ≠ 质量比例。给 `mass_kg_target` 时只有**单一材料**设计域能精确折算，钢铝混排直接报错 | 全保留质量会被打印出来，按 kg 预算反推 |
 | 扭矩 | `moment_Nm` **必填**（VTD-DS-071 = 2000）；缺失直接报错 | 从 deck 的 FORCE 反算后写进 config |
 | 单位制 | `units = "mm-tonne"`；`MAT1` 密度按 t/mm³ 校验 | 模型是 kg/mm³ 或 t/m³ 时先换算 |
 | 迭代模式 | `mode = quick`（DESMAX 8）或 `final`（80） | 首轮筛选用 quick，正式方案用 final |
@@ -102,8 +102,8 @@ python scripts/build_overlay.py config.json
 4. 追加 `DTPL`（每卡 ≤6 PID，`MEMBSIZ` 在续行）、`DRESP1 comp COMP`、
    `DRESP1 volfrac VOLFRAC`、`DCONSTR`、`DOPTPRM DESMAX`；编号先查占用，撞号自动让开；
 5. 写盘后**回读自检**：节点是否真共用、编号是否唯一、DTPL 是否 ≤80 列/≤6 PID、
-   PSHELL 是否没有 T0、`DESOBJ`/`DESGLB` 是否各一处、**`SOL` 是否 200 且恰好一处**。
-   任一条不过就非 0 退出。
+   PSHELL 是否没有 T0、`DESOBJ`/`DESGLB` 是否各一处且 **`DESOBJ` 指向本技能的 COMP 响应**、
+   `SOL` 是否 200 且恰好一处。任一条不过就非 0 退出。
 
 ### 4. datacheck（约 3 min / 8.6 M DOF）
 
@@ -165,6 +165,8 @@ K 曲线与增幅。阈值只是**看布局用的透镜**，不是保留标准�
 | 报「选定区域为空」但模型明明有单元 | 2026-12-14 前只认定列格式 | 现已支持自由格式；若仍报，用 `--dry-run` 看 `节点缺失` 计数 |
 | 求解跑完没有 `.dens`、`.out` 里没有设计变量 | 输入 deck 没有 `SOL` 卡、被按 SOL 101 算了 | 已自动补 `SOL 200`；`self_check` 也会核 SOL，不再是静默失败 |
 | 后处理把全部壳单元当成设计域 | summary 缺 `max_eid_old`（旧版本或别的工具生成） | 现在直接报错，要求重新生成 summary |
+| 优化跑完密度分布明显不对，像在优化别的东西 | 模型自带 `DESOBJ` 且指向的不是 COMP，被「保留原值」放过了 | 现在会报错并给出原响应类型；指向 COMP 的则复用原响应号，不重复建 DRESP1 |
+| 钢铝混排、给了 kg 预算，最终质量对不上 | VOLFRAC 约束的是体积占比，不是质量 | 现在多材料 + `mass_kg_target` 直接报错；改给 `volume_fraction` 或用 `postprocess` 的 `mass_density_kg` 复核 |
 
 ## 模型局限（必须向用户说明）
 
@@ -181,7 +183,8 @@ K 曲线与增幅。阈值只是**看布局用的透镜**，不是保留标准�
 
 ### 选域的默认偏差（`nz_min`）
 
-`region.nz_min` 默认 0.5，且只在 `|y| < rocker_y`（默认 550 mm）的中央区生效：
+`region.nz_min` **不写时不滤（代码默认 0.0）**，`config.example.json` 的示例里给的是 0.5；
+一旦写了非零值，且只在 `|y| < rocker_y`（默认 550 mm）的中央区生效：
 地板区只保留**水平板**，竖直板被滤掉。
 
 **这对扭转工况是反向的**：扭转刚度的提升主要来自闭口截面的立板（门槛内板、A 柱下接头、
