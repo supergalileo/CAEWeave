@@ -177,6 +177,11 @@ def main(argv=None):
                          "（它会记录 moment_Nm）。扭转刚度不能靠隐式默认值算")
     pid_of_mid = {int(k): v for k, v in (summary.get("overlay_pids") or {}).items()}
     overlay_pids = set(pid_of_mid.values())
+    if summary and summary.get("max_eid_old") is None:
+        # 缺这个键时 eid_from 会退回 1，全部壳单元都被当设计域，
+        # 面积/增重/阈值统计一起错，而且每一行看着都合理
+        raise SystemExit("summary 里没有 max_eid_old：不是 build_overlay.py 生成的，"
+                         "或来自旧版本。重新生成 summary 再来后处理")
     eid_from = int(summary.get("max_eid_old", 0)) + 1
 
     elems = scan_deck(a.deck)

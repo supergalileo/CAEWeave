@@ -20,7 +20,7 @@
 
 模型预检查（选了不支持的格式就**报错**，不静默少选）：
     INCLUDE 递归展开（相对路径、环检测、深度上限）；
-    GRID*/CQUAD4* 等大字段（16 列）可解析；
+    GRID*/CQUAD4* 等大字段（16 列）可解析；自由格式（逗号分隔）与定列混用也可解析；
     区域内出现 CQUAD8/CTRIA6 等未支持壳单元、或引用了未解析的属性 PID 时终止。
 
 踩过的坑（2026-12-12 OptiStruct 2020 实测）：
@@ -30,6 +30,12 @@
     * PSHELL 上没有 T0 字段时，DTPL 最小厚度默认 0.0，不要再写 `T,0.0`。
     * 新单元号要从**全部 C 卡**（含 CHEXA/CTETRA）取最大值，只看壳单元会撞号。
     * `.pch` 在 OptiStruct 2020 上不生成；密度用 `DENSITY(OPTI,...,TOPO)` 出 `.dens`。
+
+2026-12-14 补的两条（都会让结果静默错，不是报错）：
+    * 输入 deck 没有 SOL 卡时**必须补 SOL 200**。HyperMesh 导出的 deck 常不带它，
+      OptiStruct 默认按 SOL 101 跑，DTPL/DESOBJ 全成无效卡 —— 静力算完不产 .dens。
+    * 输入 deck 是自由格式（逗号分隔）时，旧版按定列切字段会**全空**，
+      最后只报「选定区域为空」，看不到真因。
 """
 import argparse
 import json
@@ -79,7 +85,15 @@ def card_of(s):
 
 
 def fields_of(s, n):
-    """按卡片宽度切字段：大字段 16 列，普通 8 列。"""
+    """按卡片格式切字段，两种格式都认。
+
+    自由格式靠「卡名区出现逗号」识别（定列的卡名后只会是空格），
+    整行按逗号切；定列仍按 8 / 大字段 16 列切。
+    旧版一律按定列切，自由格式 deck 会让 scan() 全空，最后只报「选定区域为空」。
+    """
+    if "," in s[:8]:
+        toks = [t.strip() for t in s.split(",")]
+        return (toks[1:] + [""] * n)[:n]
     _name, large = card_of(s)
     w = 16 if large else 8
     return [s[8 + i * w:8 + (i + 1) * w] for i in range(n)]
@@ -206,7 +220,13 @@ def in_region(c, box):
 
 
 def select_shells(shells, coords, cfg):
-    """返回 ([(kind, ns, pid, area)], mode)；region 与 pids 都配必须显式 selection。"""
+    """返回 ([(kind, ns, pid, area)], mode, dropped)。
+
+    region 与 pids 都配必须显式 selection。
+    dropped 按原因计数，供 --dry-run 把「滤掉了多少」摊开——
+    nz_min 默认会滤掉竖直板，而竖直板往往正是扭转刚度最有效的加强位置，
+    这个数不打印出来，用户看不到自己排除了什么。
+    """
     pids = cfg.get("pids") or []
     box = cfg.get("region") or {}
     sel = cfg.get("selection")
@@ -221,22 +241,27 @@ def select_shells(shells, coords, cfg):
     wanted = set(pids)
 
     picked = []
+    drop = dict(pid=0, missing_node=0, region=0, nz=0)
     for kind, ns, pid in shells:
         if mode == "pids" and pid not in wanted:
+            drop["pid"] += 1
             continue
         pts = [coords.get(n) for n in ns]
         if any(p is None for p in pts):
+            drop["missing_node"] += 1
             continue
         if mode == "region":
             c = centroid(pts)
             if not in_region(c, box):
+                drop["region"] += 1
                 continue
             nz_min = box.get("nz_min", 0.0)
             rocker_y = box.get("rocker_y", 550.0)
             if nz_min > 0 and abs(c[1]) < rocker_y and normal_z_abs(pts) < nz_min:
+                drop["nz"] += 1
                 continue
         picked.append((kind, ns, pid, area_of(pts)))
-    return picked, mode
+    return picked, mode, drop
 
 
 def material_groups(picked, pshell):
@@ -292,7 +317,12 @@ def free_ids(lines, prefix, start=1):
 
 
 def inject_control(lines, rid_obj, rid_con, sub_id):
-    """I/O 段 + DESGLB + 目标 SUBCASE 内的 DESOBJ。"""
+    """I/O 段 + DESGLB + 目标 SUBCASE 内的 DESOBJ。
+
+    模型没有 SOL 卡时必须补一行 SOL 200：HyperMesh 导出的 deck 常不带它，
+    OptiStruct 默认按 SOL 101 跑，那样 DTPL/DESOBJ 全成了无效卡，
+    求解要么停机要么当静力白算一遍、不产 .dens。
+    """
     out, notes = [], []
     subs = subcases(lines)
     if sub_id not in subs:
@@ -303,12 +333,14 @@ def inject_control(lines, rid_obj, rid_con, sub_id):
     if subs[sub_id]["desobj"]:
         notes.append("模型已自带 DESOBJ，保留原值")
 
+    seen_sol = False
     cur = None
     for s in lines:
         u = s.strip().upper()
         k, _ = card_of(s)
-        if k == "SOL" or u in ("SOL 101", "SOL 200"):
+        if k == "SOL" or u in ("SOL 101", "SOL 200", "SOL 103"):
             out.append("SOL 200")
+            seen_sol = True
             continue
         if u.startswith("CEND"):
             out.append("OUTPUT, H3D, LAST")
@@ -328,6 +360,9 @@ def inject_control(lines, rid_obj, rid_con, sub_id):
         if u.startswith("BEGIN"):
             cur = None
         out.append(s)
+    if not seen_sol:
+        out.insert(0, "SOL 200")
+        notes.append("模型没有 SOL 卡（OptiStruct 默认 101），已在首行补 SOL 200")
     return out, notes
 
 
@@ -339,7 +374,7 @@ def desmax_for(cfg):
 
 
 def build(cfg, lines, coords, pshell, mats, shells, max_eid, sub_id):
-    picked, mode = select_shells(shells, coords, cfg)
+    picked, mode, drop = select_shells(shells, coords, cfg)
     if not picked:
         raise SystemExit("选定区域为空：检查 region/pids")
     groups = material_groups(picked, pshell)
@@ -394,7 +429,8 @@ def build(cfg, lines, coords, pshell, mats, shells, max_eid, sub_id):
     return out, dict(picked=picked, groups=groups, pid_of_mid=pid_of_mid,
                      max_eid_old=max_eid, max_eid_new=eid, notes=notes,
                      thickness=t, volfrac=volfrac, mindim=mindim, desmax=desmax,
-                     mode=mode, rid_obj=rid_obj, rid_con=rid_con, dtpl_id=dtpl_id)
+                     mode=mode, dropped=drop,
+                     rid_obj=rid_obj, rid_con=rid_con, dtpl_id=dtpl_id)
 
 
 def self_check(path, info, eid_map):
@@ -452,7 +488,15 @@ def self_check(path, info, eid_map):
         problems.append("DESOBJ 应恰好 1 处，实际 %d：%s" % (len(desobj_hits), desobj_hits))
     if len(desglb) != 1:
         problems.append("DESGLB 应恰好 1 处，实际 %d" % len(desglb))
-    return problems, dict(n_new=n_new, dtpl=len(dtpl), desobj=desobj_hits, desglb=desglb)
+
+    sol = [s.strip() for s in lines if card_of(s)[0].startswith("SOL")]
+    if len(sol) != 1:
+        problems.append("SOL 卡应恰好 1 处，实际 %d：%r" % (len(sol), sol[:3]))
+    elif not sol[0].upper().startswith("SOL 200"):
+        problems.append("求解类型是 %r，不是 SOL 200：DTPL/DESOBJ 会被忽略，"
+                        "静力学跑完也不产 .dens" % sol[0])
+    return problems, dict(n_new=n_new, dtpl=len(dtpl), desobj=desobj_hits,
+                          desglb=desglb, sol=sol[0] if sol else None)
 
 
 def main(argv=None):
@@ -490,7 +534,7 @@ def main(argv=None):
         sub_id = next(iter(subs))
     sub_id = int(sub_id)
 
-    picked, mode = select_shells(shells, coords, cfg)
+    picked, mode, drop = select_shells(shells, coords, cfg)
     if not picked:
         raise SystemExit("选定区域为空：检查 region/pids")
 
@@ -550,6 +594,13 @@ def main(argv=None):
         print("  大字段卡 %d 行（16 列解析）" % meta["large_fields"])
     print("选域=%s，选中 %d 单元（%.2f m²，平均单元 %.1f mm），按材料分 %d 组"
           % (mode, len(picked), area / 1e6, elem_size, len(groups)))
+    if any(drop.values()):
+        nz_min = float((cfg.get("region") or {}).get("nz_min", 0.0))
+        print("  滤掉：区域外 %d / 竖直板(nz<%.2f) %d / 非选域 PID %d / 节点缺失 %d"
+              % (drop["region"], nz_min, drop["nz"], drop["pid"], drop["missing_node"]))
+        if drop["nz"]:
+            print("  !! 被 nz_min 滤掉的竖直板往往正是扭转刚度最有效的加强位置。"
+                  "要保守估计增益上限，把 nz_min 设 0 再跑一次对比")
     print("加强层 t=%.2f mm，全保留 %.1f kg；体积分数 %.3f -> 约 %.1f kg%s"
           % (t, mass_kg, volfrac, mass_kg * volfrac,
              "（按 %.2f kg 预算折算）" % float(target_kg) if target_kg is not None else ""))
@@ -599,6 +650,7 @@ def main(argv=None):
                    max_eid_old=info["max_eid_old"], max_eid_new=info["max_eid_new"],
                    includes=meta["includes"], large_field_lines=meta["large_fields"],
                    region=cfg.get("region"), pids=cfg.get("pids"),
+                   dropped=info.get("dropped"),
                    self_check=stats, problems=problems)
     side = os.path.splitext(dst)[0] + "_summary.json"
     json.dump(summary, open(side, "w", encoding="utf-8"), indent=2, ensure_ascii=False)

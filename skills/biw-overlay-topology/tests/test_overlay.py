@@ -405,11 +405,120 @@ def test_postprocess(tmp):
           rep["history"])
 
 
+def free_body():
+    """同一组几何写成自由格式（逗号分隔）。2026-12-14 前 scan() 全空。"""
+    L = ["GRID,1,0,0.0,0.0,0.0", "GRID,2,0,100.0,0.0,0.0", "GRID,3,0,100.0,100.0,0.0",
+         "GRID,4,0,0.0,100.0,0.0", "GRID,5,0,0.0,200.0,0.0", "GRID,6,0,100.0,200.0,0.0",
+         "PSHELL,10,5,1.2", "PSHELL,20,6,1.5",
+         "MAT1,5,210000.0,,0.3,7.85e-9", "MAT1,6,69000.0,,0.3,2.7e-9",
+         "CQUAD4,100,10,1,2,3,4", "CQUAD4,101,10,2,5,6,3", "CQUAD4,102,20,1,2,6,5",
+         "CHEXA,500000,10,1,2,3,4,5,6,1,2"]
+    return L
+
+
+def _eid(s):
+    """自由格式行取逗号后第一段，定列取 8..16 列。"""
+    if "," in s[:8]:
+        return int(s.split(",")[1])
+    return int(s[8:16])
+
+
+def test_free_format(tmp):
+    """自由格式 deck：字段按逗号切，选域结果必须与定列完全一致。"""
+    bo = load("build_overlay.py")
+    cfgp, cfg = make_case(tmp, deck=deck_lines(body=free_body()))
+    rc, out, err = run(bo, cfgp)
+    check("自由格式 deck 能生成", rc == 0, (rc, err, out[-300:]))
+    lines = read(cfg["out"])
+    overlay = [s for s in lines if s.startswith("CQUAD4") and _eid(s) > 500000]
+    check("自由格式 deck 选中 3 个 overlay 单元", len(overlay) == 3, len(overlay))
+    summary = json.loads((Path(tmp) / "topo_summary.json").read_text(encoding="utf-8"))
+    check("自由格式质量与定列一致（0.169 kg）",
+          abs(summary["mass_full_kg"] - 0.169) < 0.002, summary["mass_full_kg"])
+    check("自由格式自检通过", summary["problems"] == [], summary["problems"])
+
+    # 混合格式：工况段定列、bulk 自由格式，也要能读
+    mixed = deck_lines(body=free_body())
+    cfgp2, cfg2 = make_case(tmp, over=dict(out=str(Path(tmp) / "t2.fem")), deck=mixed)
+    rc2, _o2, err2 = run(bo, cfgp2)
+    check("混合格式（工况定列 + bulk 自由）能生成", rc2 == 0, (rc2, err2))
+
+
+def test_no_sol_card(tmp):
+    """没有 SOL 卡时必须补 SOL 200 —— 默认是 101，DTPL/DESOBJ 会全失效。"""
+    bo = load("build_overlay.py")
+    deck = deck_lines()
+    deck = [s for s in deck if not s.strip().upper().startswith("SOL")]
+    cfgp, cfg = make_case(tmp, deck=deck)
+    rc, out, err = run(bo, cfgp)
+    check("无 SOL 卡的 deck 能生成", rc == 0, (rc, err))
+    lines = read(cfg["out"])
+    sol = [s for s in lines if s.strip().upper().startswith("SOL")]
+    check("补了 SOL 200 且只有一处", len(sol) == 1 and "200" in sol[0], sol)
+    check("SOL 200 在第一行", lines[0].strip().upper().startswith("SOL 200"), lines[:2])
+    check("终端说明了补 SOL 的原因", "没有 SOL 卡" in out, out[-400:])
+    summary = json.loads((Path(tmp) / "topo_summary.json").read_text(encoding="utf-8"))
+    check("自检记下 SOL 200", summary["self_check"].get("sol", "").find("200") >= 0,
+          summary["self_check"].get("sol"))
+
+    # 自检必须能抓出 SOL 不是 200 的 deck（否则「自检通过」是假绿）
+    bad = Path(tmp) / "bad.fem"
+    bad.write_text("\n".join(s.replace("SOL 200", "SOL 101") for s in lines) + "\n",
+                   encoding="ascii", errors="ignore")
+    lines_bad = read(bad)
+    info = dict(picked=[(1, [1, 2, 3, 4], 9001, 1.0)],
+                pid_of_mid={5: 9001})
+    probs, stats = bo.self_check(str(bad), info, {})
+    check("自检抓出 SOL 101", any("SOL 200" in p for p in probs), probs)
+
+
+def test_dropped_counts(tmp):
+    """nz_min 滤掉的竖直板要报出来 —— 那往往正是扭转刚度最有效的加强位置。"""
+    bo = load("build_overlay.py")
+    # 一块水平板 + 一块竖直板（y=0 平面内的板，法向沿 y → |nz|=0）
+    body = [grid(1, 0, 0, 0), grid(2, 100, 0, 0), grid(3, 100, 0, 100), grid(4, 0, 0, 100),
+            f8("PSHELL") + f8(10) + f8(5) + f8(1.2),
+            f8("MAT1") + f8(5) + f8(210000.0) + f8("") + f8(0.3) + f8(7.85e-9),
+            quad(100, 10, [1, 2, 3, 4])]
+    cfgp, cfg = make_case(tmp, deck=deck_lines(body=body),
+                          over=dict(region={"x": [-10.0, 110.0], "abs_y_max": 1000.0,
+                                            "z": [-10.0, 110.0], "nz_min": 0.5,
+                                            "rocker_y": 550.0}))
+    rc, out, err = run(bo, cfgp)
+    check("只有竖直板时被 nz_min 判为空", rc is None and "选定区域为空" in (err or ""), err)
+
+    cfgp2, cfg2 = make_case(tmp, deck=deck_lines(body=body),
+                            over=dict(out=str(Path(tmp) / "t2.fem"),
+                                      region={"x": [-10.0, 110.0], "abs_y_max": 1000.0,
+                                              "z": [-10.0, 110.0], "nz_min": 0.0}))
+    rc2, out2, err2 = run(bo, cfgp2)
+    check("nz_min=0 时竖直板被保留", rc2 == 0, (rc2, err2))
+    summary = json.loads((Path(tmp) / "t2_summary.json").read_text(encoding="utf-8"))
+    check("摘要记录 dropped 统计", summary.get("dropped") is not None, summary.get("dropped"))
+
+
+def test_postprocess_requires_max_eid_old(tmp):
+    """summary 缺 max_eid_old 时，eid_from 会退回 1，全部壳单元被当设计域。"""
+    pp = load("postprocess.py")
+    dens = Path(tmp) / "d.dens"
+    dens.write_text("ITERATION 1\n%d 0.5\n" % 100, encoding="utf-8")
+    deck = Path(tmp) / "deck.fem"
+    deck.write_text("\n".join(bulk_body()) + "\n", encoding="utf-8")
+    summ = Path(tmp) / "old_summary.json"
+    summ.write_text(json.dumps({"model": "x", "moment_Nm": 2000.0}), encoding="utf-8")
+    try:
+        pp.main(["--dens", str(dens), "--deck", str(deck), "--summary", str(summ)])
+        check("缺 max_eid_old 的 summary 被拒", False, "没报错")
+    except SystemExit as e:
+        check("缺 max_eid_old 的 summary 被拒", "max_eid_old" in str(e), e)
+
+
 def main():
     print("== test_overlay")
     tests = (test_build, test_desobj_without_output_requests, test_multiple_subcases, test_mass_budget,
              test_include, test_large_field, test_unsupported, test_config_guards,
-             test_modes_and_ids, test_postprocess)
+             test_modes_and_ids, test_postprocess, test_free_format, test_no_sol_card,
+             test_dropped_counts, test_postprocess_requires_max_eid_old)
     for fn in tests:
         with tempfile.TemporaryDirectory() as tmp:
             try:

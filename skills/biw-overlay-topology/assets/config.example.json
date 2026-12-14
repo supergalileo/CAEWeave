@@ -13,6 +13,7 @@
   "mindim": 20.0,
   "first_overlay_pid": 9001,
   "selection": "region",
+  "_region_note": "nz_min 只在 |y|<rocker_y 的中央区保留水平板。扭转工况建议把它设 0 或分两次跑（水平板/立板）——立板才是扭转刚度的主要贡献，默认 0.5 会先排除最有效的位置。见 SKILL「选域的默认偏差」。",
   "region": {
     "x": [400.0, 3000.0],
     "abs_y_max": 820.0,

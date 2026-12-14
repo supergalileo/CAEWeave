@@ -70,6 +70,49 @@ KB 换算、FAIL/WARNING 计数）。这些是布局算术，不进结论，错�
 | `biw-stiffness-report` | 只在结果已存在、要成文时用 |
 | `biw-optimization-workflow` | 只在要把 G0/G1/G2 串成流程时用 |
 
+### 修：`biw-overlay-topology` 两个会让整轮求解白跑的输入缺陷
+
+两个都是「deck 能生成、自检说通过、求解跑几十分钟、结果没用」这一类，
+所以放在一起改。
+
+**1. 输入 deck 没有 `SOL` 卡时不补 `SOL 200`**
+
+`inject_control()` 原本只**替换**已有的 SOL 行。HyperMesh 导出的 deck 常常不带
+SOL 卡（OptiStruct 默认 SOL 101），于是生成的 deck 里 DTPL/DESOBJ/DESGLB/DENSITY
+一个不少，但求解类型是静力：要么报无效卡停机，要么当静力算一遍、不产 `.dens`。
+更糟的是 `self_check()` 不检查 SOL，五项回读全过，终端照样打「自检通过」。
+
+改：没有 SOL 时在首行补 `SOL 200` 并打 note；`self_check` 加一条「SOL 应恰好
+1 处且为 200」，`summary.self_check.sol` 记下实际值。
+
+**2. 自由格式 deck 整份解析失败**
+
+`fields_of()` 一律按 8 列定列切，`card_of()` 虽然认逗号但只用于取卡名。
+自由格式（OptiStruct 原生输出、手写 deck 都是）下 `scan()` 全空，所有单元在
+`select_shells` 里被静默跳过，最后只报「选定区域为空」——看不到真因。
+
+改：卡名区（前 8 列）出现逗号即判为自由格式，整行按逗号切；定列不变。
+定列 / 自由 / 混用三种都验证过，选域与质量与定列一致。
+
+**3. `postprocess.py` 缺 `max_eid_old` 时把全部壳单元当设计域**
+
+`eid_from` 会退回 1，面积/增重/阈值统计一起错，而每一行看着都合理。
+现在 summary 存在但缺这个键时直接报错。
+
+**4. `nz_min` 的选域偏差写进文档，`--dry-run` 打出滤掉量**
+
+`region.nz_min` 默认 0.5，只在 `|y| < rocker_y` 的中央区保留水平板。这对
+**扭转工况是反向的**：扭转刚度的提升主要来自闭口截面立板（门槛内板、A 柱下接头、
+中通道立壁），地板铺层贡献小。默认值等于在选域阶段先排除最有效的位置，
+增益上限被压死，而结果看着完全合理。
+
+不改默认值（弯曲工况确实要水平板），改为：`--dry-run` 打印
+「滤掉：区域外 N / 竖直板(nz<0.5) N / …」并给一句提示；SKILL 增一节
+「选域的默认偏差」，按工况给出 `nz_min` 选法；`config.example.json` 加说明键。
+
+测试 overlay 57 → 72 checks（自由格式、混合格式、无 SOL、自检抓 SOL 101、
+`nz_min` 滤空与保留、`dropped` 统计、summary 缺 `max_eid_old`）。
+
 
 ## 2026-12-13
 
