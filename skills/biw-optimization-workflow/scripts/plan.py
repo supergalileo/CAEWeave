@@ -11,6 +11,8 @@
     baseline        从 OptiStruct .out 读基线 K（compliance 或 KTOR），G0 门禁
     candidates      读 sens_rank.csv + sens_meta.json，选 Top-N（G1 门禁）
     overlay-config  按候选 PID 与 kg 预算生成叠层拓扑 config
+    g2-done         把 postprocess 的迭代史写回 plan，判定 G2 是否收敛
+    check-config    校验手写的 DSA / overlay config 与 plan 的口径是否一致
     gate            复核某个阶段的门禁并给出通过/失败
     report          四阶段汇总 markdown（未收敛就明确写"不能当结论"）
 
@@ -232,6 +234,150 @@ def cmd_overlay_config(a):
     return 0
 
 
+def cmd_g2_done(a):
+    """把 postprocess 的迭代史写回 plan，判定 G2 收敛。
+
+    收敛判据（auto）：迭代史末两轮的 K 相对变化与体积分数变化都 <= --tol。
+    迭代史为空时报错而不是猜 —— postprocess 没给 --out 就拿不到 history，
+    这时只能由人显式 --converged yes/no，因为「没数据」不等于「收敛」。
+    """
+    plan = load_plan(a.plan)
+    g2 = plan["stages"].get("g2") or {}
+    if g2.get("status") not in ("config_ready", "done"):
+        die("G2 还没生成 config：先跑 plan.py overlay-config")
+    if a.tol <= 0:
+        die("--tol 必须为正")
+
+    post, hist = {}, []
+    if a.post:
+        if not os.path.exists(a.post):
+            die("postprocess json 不存在：%s" % a.post)
+        post = json.load(open(a.post, encoding="utf-8"))
+        hist = [r for r in (post.get("history") or []) if r.get("K_Nm_per_deg")]
+
+    why, converged = [], None
+    if a.converged == "auto":
+        if len(hist) < 3:
+            die("--converged auto 需要至少 3 轮迭代史（当前 %d 轮）。history 为空通常是 "
+                "postprocess 没给 --out。补跑 --out 后重来，或显式 --converged yes/no"
+                % len(hist))
+        k = [r["K_Nm_per_deg"] for r in hist]
+        vf = [r["volfrac"] for r in hist if r.get("volfrac") is not None]
+        dk = abs(k[-1] / k[-2] - 1.0) if k[-2] else float("inf")
+        dv = abs(vf[-1] - vf[-2]) if len(vf) >= 2 else 0.0
+        converged = (dk <= a.tol and dv <= a.tol)
+        why.append("末两轮 K 变化 %.2f%%、体积分数变化 %.4f（阈值 %.1f%%）"
+                   % (100 * dk, dv, 100 * a.tol))
+    elif a.converged == "yes":
+        converged = True
+        why.append("人工判定收敛（--converged yes），未经迭代史校验")
+    else:
+        converged = False
+        why.append("人工判定未收敛（--converged no）")
+
+    rec = dict(status="done", converged=bool(converged), converged_via=a.converged,
+               why=why, iterations=(hist[-1]["iter"] if hist else post.get("iteration")),
+               tol=a.tol)
+    if a.post:
+        rec["post"] = os.path.abspath(a.post)
+    if hist:
+        rec["k_first"] = round(hist[0]["K_Nm_per_deg"], 2)
+        rec["k_final"] = round(hist[-1]["K_Nm_per_deg"], 2)
+        rec["n_rounds"] = len(hist)
+    plan["stages"]["g2"].update(rec)
+    save_plan(a.plan, plan)
+
+    print("G2 -> %s（converged=%s，via %s）" % (g2.get("config") or "-", converged, a.converged))
+    for w in why:
+        print("  " + w)
+    if hist:
+        print("  K %.0f -> %.0f N·m/deg，%d 轮"
+              % (hist[0]["K_Nm_per_deg"], hist[-1]["K_Nm_per_deg"], len(hist)))
+    if not converged:
+        print("  未收敛：只能用于筛选布局，报告里禁止写刚度提升（需 G3 复算）")
+        return 1
+    return 0
+
+
+def _same_path(p, base):
+    """两条路径是否指向同一文件：允许一方是相对路径、一方是绝对路径。"""
+    if not p:
+        return False
+    a_ = os.path.normcase(os.path.abspath(p))
+    b_ = os.path.normcase(os.path.abspath(base))
+    return a_ == b_
+
+
+def cmd_check_config(a):
+    """把手写的 DSA / overlay config 与 plan.json 的口径对着核。
+
+    1% 的 K 门禁只能抓「算出来的结果不一样」；两边用同一组错座点时它不响。
+    这里比的是口径本身：座点顺序、加载节点、扭矩、候选 PID、预算。
+    纯文本比对，不解析 FE 模型。
+    """
+    plan = load_plan(a.plan)
+    case = plan["case"]
+    seats = list(case["seats"])
+    problems = []
+    checked = 0
+
+    if a.dsa_config:
+        cfg = json.load(open(a.dsa_config, encoding="utf-8"))
+        checked += 1
+        if not _same_path(cfg.get("model"), plan["model"]):
+            problems.append("DSA config 的 model=%r 与 plan 的 %r 不是同一文件"
+                            % (cfg.get("model"), plan["model"]))
+        tors = [c for c in (cfg.get("cases") or []) if c.get("type") == "torsion"]
+        if not tors:
+            problems.append("DSA config 里没有 type=torsion 的工况")
+        for c in tors:
+            m = c.get("measure") or {}
+            got = [m.get("fl"), m.get("fr"), m.get("rl"), m.get("rr")]
+            if got != seats:
+                problems.append("扭转 measure 顺序 %r != plan 座点 %r（fl,fr,rl,rr 必须与"
+                                " 前左,前右,后左,后右 同序；对调会让 K 变负）" % (got, seats))
+            allow = set(seats) | {case.get("front_mid")}
+            fixes = c.get("fix")
+            fix_nodes = []
+            for blk in (fixes if isinstance(fixes, list) else [fixes or {}]):
+                fix_nodes += list(blk.get("nodes") or [])
+            extra = [n for n in fix_nodes if n not in allow]
+            if extra:
+                problems.append("扭转 fix 里出现不属于座点/前中点的节点 %r" % extra)
+            extra = [d.get("node") for d in (c.get("load") or []) if d.get("node") not in seats]
+            if extra:
+                problems.append("扭转 load 用了非座点 %r（plan 只钉了四个座点）" % extra)
+
+    if a.overlay_config:
+        cfg = json.load(open(a.overlay_config, encoding="utf-8"))
+        checked += 1
+        mom = cfg.get("moment_Nm")
+        if mom is None or abs(float(mom) - float(case["moment_Nm"])) > 1e-6 * max(
+                1.0, float(case["moment_Nm"])):
+            problems.append("overlay moment_Nm=%r != plan 扭矩 %r"
+                            % (mom, case["moment_Nm"]))
+        cand = {c["pid"] for c in (plan["stages"].get("g1") or {}).get("candidates") or []}
+        if cand:
+            extra = [p for p in (cfg.get("pids") or []) if int(p) not in cand]
+            if extra:
+                problems.append("overlay pids %r 里有 G1 候选之外的件" % extra)
+        kg = (cfg.get("budget") or {}).get("mass_kg_target")
+        if kg is not None and abs(float(kg) - float(plan["budget_kg"])) > 1e-6:
+            problems.append("overlay 预算 %.3f kg != plan %.3f kg"
+                            % (float(kg), float(plan["budget_kg"])))
+
+    if not checked:
+        die("至少要给 --dsa-config 或 --overlay-config 之一")
+
+    if problems:
+        for p in problems:
+            print("FAIL " + p)
+        print("\n口径不一致：先对齐再跑求解，否则结果看着合理却已偏。")
+        return 1
+    print("口径一致（%d 份 config 与 plan.json 比对通过）" % checked)
+    return 0
+
+
 def cmd_gate(a):
     plan = load_plan(a.plan)
     rows, bad = [], 0
@@ -293,6 +439,13 @@ def cmd_report(a):
         L += ["- config：`%s`" % os.path.basename(g2.get("config") or "-"),
               "- 模式：%s，预算 %.2f kg" % (g2.get("mode"), g2.get("budget_kg") or plan["budget_kg"]),
               "- 收敛：%s" % ("是" if g2.get("converged") else "**否**")]
+        if g2.get("k_final") is not None:
+            L.append("- K：%.0f -> %.0f N·m/deg（%s 轮，判定方式 %s）"
+                     % (g2.get("k_first") or 0, g2["k_final"],
+                        g2.get("n_rounds") or g2.get("iterations") or "-",
+                        g2.get("converged_via") or "-"))
+        for w in (g2.get("why") or []):
+            L.append("- 判据：%s" % w)
 
     L += ["", "## 结论可用性", ""]
     if not cands:
@@ -347,6 +500,21 @@ def main(argv=None):
     p.add_argument("--thickness", type=float, default=0.8)
     p.add_argument("--mindim", type=float, default=20.0)
     p.set_defaults(func=cmd_overlay_config)
+
+    p = sub.add_parser("g2-done", help="把 postprocess 迭代史写回 plan，判定 G2 收敛")
+    p.add_argument("--plan", required=True)
+    p.add_argument("--post", default=None,
+                   help="postprocess.py 的 --json 输出（含 history）；拿不到就不许 auto")
+    p.add_argument("--converged", default="auto", choices=("auto", "yes", "no"))
+    p.add_argument("--tol", type=float, default=0.005,
+                   help="末两轮 K 与体积分数的相对变化上限（默认 0.5%%）")
+    p.set_defaults(func=cmd_g2_done)
+
+    p = sub.add_parser("check-config", help="校验配置文件与 plan 的口径是否一致")
+    p.add_argument("--plan", required=True)
+    p.add_argument("--dsa-config", default=None)
+    p.add_argument("--overlay-config", default=None)
+    p.set_defaults(func=cmd_check_config)
 
     p = sub.add_parser("gate", help="复核阶段门禁")
     p.add_argument("--plan", required=True)

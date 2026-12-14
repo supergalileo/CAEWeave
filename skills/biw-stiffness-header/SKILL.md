@@ -1,6 +1,6 @@
 ---
 name: biw-stiffness-header
-description: 按 VTD-DS-071 规范给白车身生成 Nastran / OptiStruct 工况头文件——扭转刚度（前减振器座 ±2000 N·m，前保险杠中点 + 后弹簧座约束）、弯曲刚度（门槛 H 点左右各 -1500 N，前减 23 + 后弹簧座 123456）、自由/约束模态（SOL 103 + EIGRL）。含 RBE2 主节点自动抓取与俯视图确认。当用户要"白车身扭转刚度工况""弯曲刚度头文件""模态 deck""BIW stiffness header""按 VTD-DS-071 建工况"，或给出 BIW 模型要求搭扭转/弯曲/模态边界时使用。
+description: 按 VTD-DS-071 规范给白车身生成 Nastran / OptiStruct 工况头文件——扭转刚度（前减振器座 ±2000 N·m，前保险杠中点 + 后弹簧座约束）、弯曲刚度（门槛 H 点左右各 -1500 N，前减 23 + 后弹簧座 123456）、自由/约束模态（SOL 103 + EIGRL）。含 RBE2 主节点自动抓取与俯视图确认。当用户要"白车身扭转刚度工况""弯曲刚度头文件""模态 deck""BIW stiffness header""按 VTD-DS-071 建工况"，或给出 BIW 模型要求搭扭转/弯曲/模态边界时使用。本技能只产出 deck（工况卡 + 模型），**不跑求解、不算 K、不出报告**——已有结果要汇总成文用 biw-stiffness-report，已有工况要做优化用 biw-thickness-sensitivity 或 biw-overlay-topology。
 agent_created: true
 ---
 

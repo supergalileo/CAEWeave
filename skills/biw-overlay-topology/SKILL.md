@@ -1,6 +1,6 @@
 ---
 name: biw-overlay-topology
-description: 用「叠层壳」设计域做白车身刚度拓扑优化——把候选钣金件复制一层（共用原节点、新单元号、独立 PSHELL，T0=0），在 OptiStruct SOL 200 下按体积分数约束最小化柔度，找出最值得增加加强板的区域。当用户要做"附加材料拓扑优化""叠层拓扑""加强板位置优化""Overlay Shell Topology""Reinforcement Layout Optimization""哪块地板该加强""扭转刚度提升该加在哪"，或给出 BIW deck 要求做拓扑/加强板布局优化时使用。纯求解器侧，不依赖 ANSA。
+description: 用「叠层壳」设计域做白车身刚度拓扑优化——把候选钣金件复制一层（共用原节点、新单元号、独立 PSHELL，T0=0），在 OptiStruct SOL 200 下按体积分数约束最小化柔度，找出最值得增加加强板的区域。当用户要做"附加材料拓扑优化""叠层拓扑""加强板位置优化""Overlay Shell Topology""Reinforcement Layout Optimization""哪块地板该加强""扭转刚度提升该加在哪"，或给出 BIW deck 要求做拓扑/加强板布局优化时使用。纯求解器侧，不依赖 ANSA。**前置条件：deck 里已有 SUBCASE/SPC/LOAD**——裸模型先走 biw-stiffness-header；只比较各件料厚收益走 biw-thickness-sensitivity。
 agent_created: true
 ---
 

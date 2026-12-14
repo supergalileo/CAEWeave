@@ -232,10 +232,163 @@ def test_gate_and_report(tmp):
           m.group(1) if m else md[:200])
 
 
+def write_post(tmp, ks, volfrac=0.05, name="post.json"):
+    """postprocess.py --json 的最小等价物：history 是它的真实结构。"""
+    hist = [dict(iter=i + 1, compliance=1e4 / k, volfrac=volfrac, K_Nm_per_deg=k)
+            for i, k in enumerate(ks)]
+    p = Path(tmp) / name
+    p.write_text(json.dumps(dict(iteration=len(ks), design_elements=100,
+                                 history=hist), ensure_ascii=False), encoding="utf-8")
+    return p
+
+
+def reach_g2(tmp):
+    """init → baseline → candidates → overlay-config，停在 config_ready。"""
+    pl, path, _rc, _e = init_plan(tmp)
+    outc = Path(tmp) / "t.out"
+    outc.write_text(OUT_COMPLIANCE, encoding="utf-8")
+    run(pl.main, ["baseline", "--plan", str(path), "--out-file", str(outc)])
+    sens, meta = write_sens(tmp)
+    run(pl.main, ["candidates", "--plan", str(path), "--sens", str(sens),
+                  "--meta", str(meta), "--top", "2"])
+    occ = Path(tmp) / "overlay.json"
+    run(pl.main, ["overlay-config", "--plan", str(path), "--out-config", str(occ)])
+    return pl, path, occ
+
+
+def test_g2_done(tmp):
+    pl, path, _occ = reach_g2(tmp)
+
+    # 没有迭代史就不许 auto —— 「没数据」不等于「收敛」
+    rc, _o, err = run(pl.main, ["g2-done", "--plan", str(path)])
+    check("无迭代史时 auto 拒绝而不是当收敛", rc is None and "3 轮" in (err or ""), err)
+
+    # 只有 2 轮也不行
+    short = write_post(tmp, [1000.0, 1005.0], name="short.json")
+    rc, _o, err = run(pl.main, ["g2-done", "--plan", str(path), "--post", str(short)])
+    check("迭代史不足 3 轮时拒绝", rc is None and "3 轮" in (err or ""), err)
+
+    # 收敛：末两轮 K 变化 0.4% < 0.5%
+    ok = write_post(tmp, [1000.0, 2000.0, 2008.0], name="ok.json")
+    rc, out, err = run(pl.main, ["g2-done", "--plan", str(path), "--post", str(ok)])
+    p = json.loads(path.read_text(encoding="utf-8"))
+    check("收敛时 g2-done 退出码 0", rc == 0, (rc, err))
+    check("converged 写回 plan", p["stages"]["g2"]["converged"] is True, p["stages"]["g2"])
+    check("K 曲线首末被记下", abs(p["stages"]["g2"]["k_first"] - 1000) < 1
+          and abs(p["stages"]["g2"]["k_final"] - 2008) < 1, p["stages"]["g2"])
+    check("判定依据写进 why", any("末两轮" in w for w in p["stages"]["g2"]["why"]),
+          p["stages"]["g2"].get("why"))
+    rc2, out2, _e2 = run(pl.main, ["gate", "--plan", str(path), "--stage", "g2"])
+    check("收敛后 G2 门禁通过", rc2 == 0 and "FAIL" not in out2, (rc2, out2))
+
+    rep = Path(tmp) / "rep.md"
+    run(pl.main, ["report", "--plan", str(path), "--out", str(rep)])
+    md = rep.read_text(encoding="utf-8")
+    check("报告写出 K 曲线与轮次", "1000 -> 2008" in md and "3 轮" in md, md[-500:])
+    check("收敛后仍声明以 G3 为准", "G3" in md, md[-300:])
+
+    # 发散：K 跳 3.3% → 落回未收敛，门禁重新失败（不能因为跑过一遍就变成通过）
+    bad = write_post(tmp, [1000.0, 3000.0, 3100.0], name="bad.json")
+    rc3, _o3, _e3 = run(pl.main, ["g2-done", "--plan", str(path), "--post", str(bad)])
+    p3 = json.loads(path.read_text(encoding="utf-8"))
+    check("发散时 g2-done 返回 1", rc3 == 1, rc3)
+    check("同一份 plan 可被改判为未收敛", p3["stages"]["g2"]["converged"] is False,
+          p3["stages"]["g2"])
+    rc4, out4, _e4 = run(pl.main, ["gate", "--plan", str(path), "--stage", "g2"])
+    check("改判后 G2 门禁重新失败", rc4 == 1 and "不能写刚度提升" in out4, (rc4, out4))
+
+    # 放宽阈值后同一份样本判定为收敛
+    rc5, _o5, _e5 = run(pl.main, ["g2-done", "--plan", str(path), "--post", str(bad),
+                                  "--tol", "0.05"])
+    check("--tol 可放宽，同一份样本改判收敛", rc5 == 0, rc5)
+
+    # 人工判定：允许，但必须留下「未经迭代史校验」的痕迹
+    rc6, out6, _e6 = run(pl.main, ["g2-done", "--plan", str(path), "--converged", "yes"])
+    p6 = json.loads(path.read_text(encoding="utf-8"))
+    check("人工 yes 可绕过迭代史", rc6 == 0, rc6)
+    check("人工判定留下未校验标记",
+          any("未经迭代史校验" in w for w in p6["stages"]["g2"]["why"]),
+          p6["stages"]["g2"].get("why"))
+
+
+def test_check_config(tmp):
+    pl, path, occ = reach_g2(tmp)
+    p = json.loads(path.read_text(encoding="utf-8"))
+
+    # 口径一致：overlay config 由 plan 生成，理应全过
+    rc, out, err = run(pl.main, ["check-config", "--plan", str(path),
+                                 "--overlay-config", str(occ)])
+    check("plan 生成的 overlay config 口径一致", rc == 0, (rc, out, err))
+
+    # DSA config：正确的一份
+    good = dict(model=str(Path(tmp) / "BIW.nas"), cases=[dict(
+        type="torsion", fix={"nodes": [13, 14], "dof": "123456"},
+        load=[{"node": 11, "fz": -1000.0}, {"node": 12, "fz": 1000.0}],
+        measure={"fl": 11, "fr": 12, "rl": 13, "rr": 14})])
+    g = Path(tmp) / "dsa_good.json"
+    g.write_text(json.dumps(good), encoding="utf-8")
+    rc, out, err = run(pl.main, ["check-config", "--plan", str(path), "--dsa-config", str(g)])
+    check("同序座点的 DSA config 通过", rc == 0, (rc, out, err))
+
+    # 左右对调 —— 1% 的 K 门禁抓不到，这里必须抓
+    flipped = json.loads(json.dumps(good))
+    flipped["cases"][0]["measure"] = {"fl": 12, "fr": 11, "rl": 13, "rr": 14}
+    f = Path(tmp) / "dsa_flip.json"
+    f.write_text(json.dumps(flipped), encoding="utf-8")
+    rc, out, _e = run(pl.main, ["check-config", "--plan", str(path), "--dsa-config", str(f)])
+    check("fl/fr 对调被拒并说明会让 K 变负", rc == 1 and "变负" in out, out)
+
+    # 模型不是同一个文件
+    other = json.loads(json.dumps(good))
+    other["model"] = str(Path(tmp) / "OTHER.nas")
+    o = Path(tmp) / "dsa_other.json"
+    o.write_text(json.dumps(other), encoding="utf-8")
+    rc, out, _e = run(pl.main, ["check-config", "--plan", str(path), "--dsa-config", str(o)])
+    check("不同模型文件被拒", rc == 1 and "不是同一文件" in out, out)
+
+    # load 用了座点之外的节点
+    stray = json.loads(json.dumps(good))
+    stray["cases"][0]["load"].append({"node": 999, "fz": 1.0})
+    s = Path(tmp) / "dsa_stray.json"
+    s.write_text(json.dumps(stray), encoding="utf-8")
+    rc, out, _e = run(pl.main, ["check-config", "--plan", str(path), "--dsa-config", str(s)])
+    check("load 出现非座点被拒", rc == 1 and "非座点" in out, out)
+
+    # overlay：扭矩被手改成 1500
+    cfg = json.loads(occ.read_text(encoding="utf-8"))
+    cfg["moment_Nm"] = 1500.0
+    m = Path(tmp) / "ov_moment.json"
+    m.write_text(json.dumps(cfg, ensure_ascii=False), encoding="utf-8")
+    rc, out, _e = run(pl.main, ["check-config", "--plan", str(path), "--overlay-config", str(m)])
+    check("overlay 扭矩与 plan 不符被拒", rc == 1 and "moment_Nm" in out, out)
+
+    # overlay：预算被手改
+    cfg2 = json.loads(occ.read_text(encoding="utf-8"))
+    cfg2["budget"]["mass_kg_target"] = 9.9
+    b = Path(tmp) / "ov_budget.json"
+    b.write_text(json.dumps(cfg2, ensure_ascii=False), encoding="utf-8")
+    rc, out, _e = run(pl.main, ["check-config", "--plan", str(path), "--overlay-config", str(b)])
+    check("overlay 预算与 plan 不符被拒", rc == 1 and "预算" in out, out)
+
+    # overlay：塞进 G1 之外的 PID
+    cfg3 = json.loads(occ.read_text(encoding="utf-8"))
+    cfg3["pids"] = list(cfg3["pids"]) + [777]
+    d = Path(tmp) / "ov_pid.json"
+    d.write_text(json.dumps(cfg3, ensure_ascii=False), encoding="utf-8")
+    rc, out, _e = run(pl.main, ["check-config", "--plan", str(path), "--overlay-config", str(d)])
+    check("overlay 引入非候选 PID 被拒", rc == 1 and "候选之外" in out, out)
+
+    # 两份都不给 → 报错，不能静默通过
+    rc, _o, err = run(pl.main, ["check-config", "--plan", str(path)])
+    check("两份 config 都不给时报错", rc is None and "至少要给" in (err or ""), err)
+
+    check("plan 未被 check-config 改动", json.loads(path.read_text(encoding="utf-8")) == p)
+
+
 def main():
     print("== test_workflow")
     tests = (test_init, test_baseline, test_candidates, test_overlay_config,
-             test_gate_and_report)
+             test_gate_and_report, test_g2_done, test_check_config)
     for fn in tests:
         with tempfile.TemporaryDirectory() as tmp:
             try:

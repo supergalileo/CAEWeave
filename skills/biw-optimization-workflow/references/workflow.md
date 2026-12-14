@@ -19,11 +19,15 @@
 | G1 → 编排 | `sens_rank.csv` | `pid`、`t`、`dK_Nmdeg_per_mm`、`dK_per_kg` | 没有 `dK_per_kg` 就排不出「单位增重收益」，直接拒绝 |
 | G1 → 编排 | `sens_meta.json` | `k0`、`n_dv` | 缺 `k0` 时跳过一致性门禁（会打印提示，不算通过） |
 | G2 → overlay | `overlay.json` | `selection: pids`、`pids`、`budget.mass_kg_target` | 体积分数若由编排层算，就没人能复核它用了什么面积/密度 |
-| G2 → 报告 | `plan.stages.g2` | `config`、`mode`、`converged` | 没标 `converged` 一律当未收敛 |
+| G2 → 报告 | `plan.stages.g2` | `config`、`mode`、`converged`、`why` | `converged` **只能由 `g2-done` 写**；没写一律当未收敛（`gate` 直接 FAIL） |
+| 口径核对 | `dsa config` / `overlay config` | `measure.fl/fr/rl/rr` 与座点同序、`moment_Nm`、`pids`、`budget.mass_kg_target` | `check-config` 在求解前比对这些字段；1% 的 K 门禁只比结果，两边同错时它不响 |
 
 **关键设计**：kg → 体积分数的换算放在 `build_overlay.py` 里，不在编排层。因为它才是那个
 读了 40 万个单元、知道每个材料密度的地方；换算结果写进 `*_summary.json` 的 `budget` 段，
 复核时能对上。
+
+**另一个关键设计**：`converged` 不由「谁跑完谁写」，而由 `g2-done` 从 `postprocess` 的
+迭代史判定。写状态的人和跑优化的人分开，避免「跑完了就自动算收敛」。
 
 ## 3. 门禁阈值
 
@@ -31,7 +35,8 @@
 |---|---|---|
 | G0：compliance 与 KTOR 一致 | 1% | 同一工况两种算法理论上应当等同；超过 1% 说明边界/测量点/单位有出入 |
 | G1：DSA 的 k0 与 G0 一致 | 1% | 同上；这是防止"用 A 工况筛、用 B 工况评" |
-| G2：三档阈值面积稳定 | 5% | 密度场在 0.4/0.5/0.6 三档下保留面积波动超过 5%，说明还在跑，没收敛 |
+| G2：末两轮 K 与体积分数变化 | 0.5% | 迭代史尾部不再变，说明优化器已收敛；超了就只当布局筛选 |
+| 口径核对 | 逐字段相等 | 座点顺序、扭矩、候选 PID、预算都是离散事实，不存在容差 |
 
 这三个数是工程取值，不是实测标定值——写在 SKILL 的「已知未验证」里。
 

@@ -1,6 +1,6 @@
 ---
 name: biw-stiffness-report
-description: 把前处理四张交付表与 OptiStruct 优化产物汇总成一份可追溯的单文件 HTML 报告——前处理覆盖、质检门禁、G0 基线、G1 料厚灵敏度 Top-N、G2 叠层拓扑阈值扫描，每个数字都带来源文件与时间戳。当用户要"生成刚度优化报告""出一份 HTML 汇报""把这些结果整理成看板""上评审会要用的材料""汇总灵敏度/拓扑结果"，或跑完 biw-optimization-workflow 想把 G0/G1/G2 结果落成文档时使用。纯离线、不依赖 ANSA、不解析原始 .out/.sens/.dens、不生成 PPTX。
+description: 把前处理四张交付表与 OptiStruct 优化产物汇总成一份可追溯的单文件 HTML 报告——前处理覆盖、质检门禁、G0 基线、G1 料厚灵敏度 Top-N、G2 叠层拓扑阈值扫描，每个数字都带来源文件与时间戳。当用户要"生成刚度优化报告""出一份 HTML 汇报""把这些结果整理成看板""上评审会要用的材料""汇总灵敏度/拓扑结果"，或跑完 biw-optimization-workflow 想把 G0/G1/G2 结果落成文档时使用。纯离线、不依赖 ANSA、不解析原始 .out/.sens/.dens、不生成 PPTX。**只在结果已经存在、要成文时用**——要建工况用 biw-stiffness-header，要跑灵敏度/拓扑用另两个技能，本技能不求解。
 agent_created: true
 ---
 
@@ -24,7 +24,7 @@ HTML 一次做好能复用五年。要上会再从 `report_context.json` 生成 
 不适用：只想要灵敏度排序图（用 `biw-thickness-sensitivity/scripts/make_report.py`）；
 只想要密度云图（在 HyperView / ANSA 里看）。
 
-## 核心纪律：渲染层不做算术
+## 核心纪律：渲染层不做业务口径算术
 
 ```
 原始产物 ──(上游技能自己的 parser)──> 归一化 CSV/JSON
@@ -33,15 +33,18 @@ HTML 一次做好能复用五年。要上会再从 `report_context.json` 生成 
                                             │
                                     report_context.json
                                             │
-                                     build_html.py       ← 只读字段，零算术
+                                     build_html.py       ← 只读字段，不算指标
                                             │
                                       report.html
 ```
 
 - **不解析原始文件**。`.sens` 交给 `parse_sens.py`，`.dens` 交给 `postprocess.py`，
   `.out`/`.f06` **本技能一律不碰**（见下节）。
-- **百分比、效率、汇总只在 `collect_context.py` 算一次**。模板里再算一遍，就会出现
-  「报告里的数」和「json 里的数」不一致——这是最难查的一类错。
+- **任何会出现在结论里的数**（百分比、效率、ΔK、汇总、KPI）只在 `collect_context.py`
+  算一次。模板里再算一遍，就会出现「报告里的数」和「json 里的数」不一致——这是最难查的一类错。
+- **布局算术不在此列**：条形图宽度占比、KB 换算、FAIL/WARNING 计数这类只影响长什么样、
+  不进结论的算式，`build_html.py` 里可以直接写（`v * 100.0 / total` 之流）。
+  纪律卡的是指标口径，不是 CSS 几何。
 - **结论句由脚本拼**。`findings` 数组是确定性字符串，不是自由撰写。要改口径回脚本改。
 
 ## 刻意不解析 `.out` / `.f06`

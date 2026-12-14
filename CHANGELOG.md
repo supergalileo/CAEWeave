@@ -6,8 +6,70 @@
 > AI-Powered CAE Workflow Automation），**ANSA MCP** 转为其中「ANSA 连接器」的名字。
 > 本文件中 12-12 之前的条目保留当时的旧名，属历史记录，不回溯改写。
 
-**当前版本：2026-12-13**。版本号就是日期，以本文件最上面的一节为准；
+**当前版本：2026-12-14**。版本号就是日期，以本文件最上面的一节为准；
 README / USAGE 不再各自写版本号，改动到这里就同步。
+
+## 2026-12-14
+
+### 修：编排层 G2 门禁死锁（`converged` 从来没人写）
+
+`plan.py gate --stage g2` 读 `stages.g2.converged` 才判「结论可用性」，但六个子命令
+没有一个写这个字段——`overlay-config` 只写 `status=config_ready`。结果那道门永远 FAIL，
+流程走不下去，除非手改 plan.json。这是「没有端到端跑过 final 收敛算例」留下的窟窿：
+代码缺一个回填入口，文档也没说该谁写。
+
+新增 `plan.py g2-done`：从 `postprocess.py --json` 的 `history`（每轮 compliance /
+volfrac / K）判收敛，写回 `converged`、`converged_via`、`why`、`k_first`/`k_final`/`n_rounds`。
+
+| `--converged` | 行为 |
+|---|---|
+| `auto`（默认） | 末两轮 K 与体积分数变化都 ≤`--tol`（默认 0.5%）才算收敛；**迭代史不足 3 轮直接报错**，不把「没数据」当「收敛」 |
+| `yes` / `no` | 人工判定；`yes` 会在 `why` 里留「未经迭代史校验」，报告照抄这句 |
+
+同一份 plan 可反复改判（quick 判未收敛 → final 跑完再跑一次覆盖），`gate` 随之翻面。
+`report` 补上 K 曲线与判定方式两行。
+
+### 修：口径核对缺失（1% 的 K 门禁抓不到「同错」）
+
+`build_overlay.py` 与 `build_dsa_deck.py` 都不读 `plan.json`，各自的 config 由人手写；
+现有唯一的交叉校验是 G1 那道 1% 的 K0 门禁——它比对的是**算出来的结果**，
+两边用同一组错座点（或 fl/fr 同时写反）时，K 一致地错，门禁不响。
+
+新增 `plan.py check-config`：求解前把手写 config 与 plan 逐字段对着核。
+
+| 检查项 | 判据 |
+|---|---|
+| DSA `model` | 与 `plan.model` 同一文件（允许一边相对一边绝对） |
+| DSA `measure.fl/fr/rl/rr` | **严格等于** plan 座点顺序（对调会让 K 变负） |
+| DSA `fix` / `load` 节点 | 只允许四个座点（fix 另允许 front_mid） |
+| overlay `moment_Nm` / `budget.mass_kg_target` / `pids` | 与 plan 的扭矩、预算、G1 候选一致 |
+
+纯文本比对，不解析 FE——因此**验不了节点号是否真实存在**（四个都错成一样仍会放过），
+这一条写进 SKILL 的「已知未验证」。
+
+测试 29 → 54 checks（`g2-done` 三态 + 改判翻面 + `check-config` 六种不一致）。
+
+### 改：`biw-stiffness-report` 的算术纪律写成可执行的
+
+原文写「渲染层零算术」，而 `build_html.py` 里本来就有（条形图宽度占比 `v*100/total`、
+KB 换算、FAIL/WARNING 计数）。这些是布局算术，不进结论，错不了；但纪律写成「零」，
+就等于自己先破一次，后面没法执行。
+
+改成「不做**业务口径**算术」：会进结论的数（百分比、ΔK、KPI、汇总）只在
+`collect_context.py` 算一次；只影响长什么样的算式允许在模板里写。
+
+### 改：五个 BIW 技能的 description 加互斥词
+
+11 个技能里 4 个 `biw-stiffness-*`，原文都提「扭转刚度」，agent 靠 description 选技能，
+`header`（建工况）和 `report`（出文档）容易被混选。各补一句「不做什么」：
+
+| 技能 | 补的话 |
+|---|---|
+| `biw-stiffness-header` | 只产出 deck，不跑求解、不算 K、不出报告 |
+| `biw-overlay-topology` | 前置条件：deck 已有 SUBCASE/SPC/LOAD |
+| `biw-stiffness-report` | 只在结果已存在、要成文时用 |
+| `biw-optimization-workflow` | 只在要把 G0/G1/G2 串成流程时用 |
+
 
 ## 2026-12-13
 

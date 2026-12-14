@@ -1,6 +1,6 @@
 ---
 name: biw-optimization-workflow
-description: 把「料厚灵敏度」与「叠层壳拓扑」串成一条白车身刚度优化流程——用一份 plan.json 钉住基线口径（扭矩/座点/测量点/单位/K0），G1 筛候选件、G2 生成叠层设计域，并在两次交接处设门禁（DSA 基线与 G0 偏差 >1% 就停、候选件不足就停、未收敛不许写刚度提升）。当用户要做"BIW 结构优化流程""先灵敏度再拓扑""刚度优化方案""哪件该加厚、加在哪""把两个技能串起来"，或已经跑过料厚灵敏度想继续做局部加强布局时使用。本身不建模、不解算，G3 真实加强板+焊点不在范围内。
+description: 把「料厚灵敏度」与「叠层壳拓扑」串成一条白车身刚度优化流程——用一份 plan.json 钉住基线口径（扭矩/座点/测量点/单位/K0），G1 筛候选件、G2 生成叠层设计域，并在两次交接处设门禁（DSA 基线与 G0 偏差 >1% 就停、config 口径与 plan 不一致就停、未收敛不许写刚度提升）。当用户要做"BIW 结构优化流程""先灵敏度再拓扑""刚度优化方案""哪件该加厚、加在哪""把两个技能串起来"，或已经跑过料厚灵敏度想继续做局部加强布局时使用。本身不建模、不解算，G3 真实加强板+焊点不在范围内。**只在要把 G0/G1/G2 串成一条可复核流程时用**；只要其中一步（单跑灵敏度、单跑拓扑、单出报告）时不要用这个。
 agent_created: true
 ---
 
@@ -33,7 +33,8 @@ agent_created: true
 |---|---|---|
 | **G0 基线** | `.out` 里读到 K（compliance 或 KTOR），>0；两种算法都在时相差 ≤1% | 口径不一致：先统一约束点/测量点/扭矩，别往下走 |
 | **G1 候选件** | `sens_meta.json` 的 k0 与 G0 相差 ≤1%；`dK>0` 的件按 \|dK\|/kg 排序取 Top-N | 全为负 → 大概率 fl/fr 或 `response_sign` 配反，先查符号 |
-| **G2 布局** | config 已生成；`.dens` 出来后三档阈值面积稳定（波动 ≤5%）才算收敛 | 未收敛就只当筛选，报告里禁止写刚度提升 |
+| **口径核对** | `check-config`：DSA 的 `measure.fl/fr/rl/rr` 与 plan 座点**同序**、load/fix 只用座点、overlay 的扭矩/预算/pid 与 plan 一致 | 1% 的 K 门禁只比结果；两边用同一组错座点时它不响，靠这一步拦 |
+| **G2 布局** | `g2-done` 回填 postprocess 迭代史：末两轮 K 与体积分数变化都 ≤0.5% 才算收敛 | 未收敛就只当筛选，报告里禁止写刚度提升 |
 | **结论** | 只有 G3（真实板 + 偏置 + 焊点）复算才能给增益结论 | 本技能永远不越过这条线 |
 
 ## 命令
@@ -51,8 +52,15 @@ python scripts/plan.py baseline --plan plan.json --out-file out/cases/torsion.ou
 python scripts/plan.py candidates --plan plan.json \
        --sens out/sens/sens_rank.csv --meta out/sens/sens_meta.json --top 6
 
+# 跑求解前：核对手写 config 与 plan 的口径（座点顺序/扭矩/PID/预算）
+python scripts/plan.py check-config --plan plan.json \
+       --dsa-config <case>/sens.json --overlay-config out/overlay.json
+
 # G2：生成叠层拓扑 config（kg 预算原样传下去）
 python scripts/plan.py overlay-config --plan plan.json --out-config out/overlay.json --mode quick
+
+# G2：优化跑完，把 postprocess 的迭代史写回来判收敛
+python scripts/plan.py g2-done --plan plan.json --post out/topo_post.json
 
 # 复核门禁 / 出报告
 python scripts/plan.py gate --plan plan.json --stage all
@@ -77,8 +85,22 @@ python skills/biw-overlay-topology/scripts/build_overlay.py out/overlay.json
 | `budget_kg` | 增重预算。**只有 kg**，体积分数由 overlay 按实际面积/密度折算并记进摘要 |
 | `baseline` | `k_t0`、来源（compliance/ktor）、DOF、是否冲突 |
 | `stages.g1` | 候选件（pid、料厚、dK、ΔK%/kg）、过滤掉的负灵敏度件数 |
-| `stages.g2` | overlay config 路径、模式、预算、是否收敛 |
+| `stages.g2` | overlay config 路径、模式、预算；`converged` / `converged_via`（auto/yes/no）/ `why`（判据原话）/ `k_first`→`k_final` / `n_rounds`，全部由 `g2-done` 写 |
 | `provenance` | 创建时间、git commit、求解器名 |
+
+## 收敛判定：g2-done 的三种来源
+
+`plan["stages"]["g2"]["converged"]` 只能由 `g2-done` 写入，`gate` / `report` 只读它。
+
+| `--converged` | 行为 |
+|---|---|
+| `auto`（默认） | 读 `--post`（`postprocess.py --json`）的 `history`，取末两轮 K 与体积分数变化，都 ≤`--tol`（默认 0.5%）才算收敛。**迭代史不足 3 轮就报错**，不把「没数据」当「收敛」 |
+| `yes` | 人工判定收敛。允许，但 `why` 里会留「未经迭代史校验」，报告也照抄这句 |
+| `no` | 人工判定未收敛（例如明显还在跳） |
+
+`history` 来自 `postprocess.py --out <topo.out>`；漏了这个参数就永远拿不到迭代史，
+只能退回人工判定。同一份 plan 可以反复改判：先跑 quick 判未收敛，跑完 final 再跑一次
+`g2-done` 覆盖掉，`gate` 会随之翻面。
 
 ## 报告的硬规则
 
@@ -93,9 +115,13 @@ python skills/biw-overlay-topology/scripts/build_overlay.py out/overlay.json
 
 - G2 → G3 的数值链路：本技能只生成 config，**没有端到端跑过 final 收敛算例**；
   Model3 那份 quick 8 轮的算例不收敛，不能当作流程验证。
+- `g2-done` 的判据（末两轮 K 与体积分数都 ≤0.5%）是工程取值，**没有在真实收敛算例上标定过**：
+  真正收敛的算例末两轮往往远小于 0.5%，这个阈值偏宽松；跑完第一个 final 算例后应回填实测值。
 - `baseline` 的 compliance 与 KTOR 交叉核对只在 `.out` 同时含两张表时才生效；
   12-10 的 DSA deck 只有 `EQATN KTOR`，所以那条路径实际只用了 KTOR。
-- 门槛 1%（基线一致性）与 5%（密度稳定性）是工程取值，没有在多个车型上标定过。
+- `check-config` 只比口径（座点/扭矩/PID/预算），**不验节点是否真的存在**——
+  节点号打错但四个都错成一样时，它和 1% 门禁都不响，只能靠 `scan_rbe2` 出图确认。
+- 门槛 1%（基线一致性）是工程取值，没有在多个车型上标定过。
 
 ## 参考
 
