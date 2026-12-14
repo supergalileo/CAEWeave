@@ -165,13 +165,27 @@ def cmd_candidates(a):
     if not rows:
         die("sens_rank.csv 是空的：parse_sens 没跑或模型没有 PSHELL")
 
+    # 基线一致性是 G1 的核心门禁：DSA 的 K0 与 G0 差得远，说明两次分析的
+    # 约束点/测量点/扭矩/单位里有一个不一样，后面的排序和预算都顺着错。
+    # 旧版在 k0 缺失时静默跳过、照样标记 done —— 报告显示「G1 已完成」，
+    # 而最重要的一步根本没执行。
     k0 = meta.get("k0")
     base = plan["baseline"].get("k_t0")
+    unverified, checked = [], False
+    if k0 is None:
+        unverified.append("sens_meta.json 没有 k0（parse_sens 没从 .out 读到 RETAINED RESPONSES）")
+    if base is None:
+        unverified.append("plan 里没有 G0 基线（先跑 plan.py baseline）")
     if k0 is not None and base:
         diff = abs(k0 - base) / max(k0, base)
         if diff > 0.01:
             die("DSA 读回的 K0=%.0f 与 G0 基线 %.0f 相差 %.1f%%：两边口径不一致"
                 "（约束点/测量点/扭矩/单位），先对齐再选件" % (k0, base, 100 * diff))
+        checked = True
+    elif not a.allow_unverified:
+        die("基线一致性没法核对：\n  - " + "\n  - ".join(unverified) +
+            "\nDSA 的 K0 与 G0 若不同源，G1 排序和 G2 预算都会顺着错。"
+            "\n补上后重来，或 --allow-unverified 显式跳过（gate 会一直标红，不进结论）")
     col = "dK_per_kg" if "dK_per_kg" in rows[0] else None
     if col is None:
         die("sens_rank.csv 没有 dK_per_kg 列：缺质量灵敏度（--inspect 没给？）")
@@ -198,6 +212,7 @@ def cmd_candidates(a):
         status="done", sens=os.path.abspath(a.sens),
         meta=os.path.abspath(a.meta) if a.meta else None,
         k0=k0, n_dv=meta.get("n_dv"), top=a.top,
+        baseline_checked=checked, unverified=unverified,
         candidates=picked, negative_filtered=len(scored) - len(pos))
     save_plan(a.plan, plan)
 
@@ -206,6 +221,9 @@ def cmd_candidates(a):
         print("  PID %5d t=%.2f  dK=%+9.1f N·m/deg/mm  %+8.1f per kg"
               % (s["pid"], s["t"], s["dK"], s["dK_per_kg"]))
     print("（过滤掉 dK<=0 的 %d 件）" % (len(scored) - len(pos)))
+    if not checked:
+        print("  !! 基线一致性未核对：" + "；".join(unverified))
+        print("  !! G1 门禁会一直标红，除非补上 k0 并重跑 candidates")
     return 0
 
 
@@ -261,13 +279,25 @@ def cmd_g2_done(a):
             die("--converged auto 需要至少 3 轮迭代史（当前 %d 轮）。history 为空通常是 "
                 "postprocess 没给 --out。补跑 --out 后重来，或显式 --converged yes/no"
                 % len(hist))
-        k = [r["K_Nm_per_deg"] for r in hist]
-        vf = [r["volfrac"] for r in hist if r.get("volfrac") is not None]
-        dk = abs(k[-1] / k[-2] - 1.0) if k[-2] else float("inf")
-        dv = abs(vf[-1] - vf[-2]) if len(vf) >= 2 else 0.0
+        # 判据要同一对轮次上算 K 与体积分数：旧版把「没有 volfrac 的那几轮」过滤后
+        # 只剩 1 轮就 dv=0.0，等于把「没数据」当成「体积分数稳定」——
+        # 与「没数据不等于收敛」自相矛盾。
+        both = [r for r in hist if r.get("volfrac") is not None]
+        if len(both) < 2:
+            die("体积分数历史不足两轮（有效 %d 轮 / 共 %d 轮）：无法确认体积约束是否稳定。"
+                "postprocess 的 --out 没给、或 .out 里没有 VOLFRACTION 行都会这样。"
+                "补跑后重来，或显式 --converged yes/no" % (len(both), len(hist)))
+        prev, last = both[-2], both[-1]
+        gap = (last.get("iter") or 0) - (prev.get("iter") or 0)
+        if gap != 1:
+            die("末两轮迭代号不连续（%s → %s）：history 缺轮，收敛判据不可信。"
+                "确认 postprocess 读的是完整 .out" % (prev.get("iter"), last.get("iter")))
+        kp, kl = prev["K_Nm_per_deg"], last["K_Nm_per_deg"]
+        dk = abs(kl / kp - 1.0) if kp else float("inf")
+        dv = abs(last["volfrac"] - prev["volfrac"])
         converged = (dk <= a.tol and dv <= a.tol)
-        why.append("末两轮 K 变化 %.2f%%、体积分数变化 %.4f（阈值 %.1f%%）"
-                   % (100 * dk, dv, 100 * a.tol))
+        why.append("第 %s→%s 轮：K 变化 %.2f%%、体积分数变化 %.4f（阈值 %.1f%%）"
+                   % (prev.get("iter"), last.get("iter"), 100 * dk, dv, 100 * a.tol))
     elif a.converged == "yes":
         converged = True
         why.append("人工判定收敛（--converged yes），未经迭代史校验")
@@ -390,8 +420,13 @@ def cmd_gate(a):
     if a.stage in ("g1", "all"):
         g1 = plan["stages"].get("g1") or {}
         ok = g1.get("status") == "done" and len(g1.get("candidates") or []) > 0
-        rows.append(("G1 候选件", ok, "%d 件，k0=%s" % (len(g1.get("candidates") or []),
-                                                     g1.get("k0"))))
+        note = "%d 件，k0=%s" % (len(g1.get("candidates") or []), g1.get("k0"))
+        if ok and not g1.get("baseline_checked"):
+            # 「选出了件」不等于「选对了」：K0 与 G0 没核对过，排序本身就不可比
+            ok = False
+            note += "（未核对基线一致性：%s）" % "；".join(
+                g1.get("unverified") or ["旧 plan 无此记录，重跑 candidates"])
+        rows.append(("G1 候选件", ok, note))
         bad += 0 if ok else 1
     if a.stage in ("g2", "all"):
         g2 = plan["stages"].get("g2") or {}
@@ -491,6 +526,8 @@ def main(argv=None):
     p.add_argument("--meta", default=None)
     p.add_argument("--top", type=int, default=6)
     p.add_argument("--allow-negative", action="store_true")
+    p.add_argument("--allow-unverified", action="store_true",
+                   help="缺 k0/基线时仍选件（gate 会一直标红）")
     p.set_defaults(func=cmd_candidates)
 
     p = sub.add_parser("overlay-config", help="按候选 PID + kg 预算生成叠层 config")

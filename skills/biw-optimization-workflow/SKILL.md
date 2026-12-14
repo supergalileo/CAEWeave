@@ -32,7 +32,7 @@ agent_created: true
 | 门 | 判据 | 不过怎么办 |
 |---|---|---|
 | **G0 基线** | `.out` 里读到 K（compliance 或 KTOR），>0；两种算法都在时相差 ≤1% | 口径不一致：先统一约束点/测量点/扭矩，别往下走 |
-| **G1 候选件** | `sens_meta.json` 的 k0 与 G0 相差 ≤1%；`dK>0` 的件按 \|dK\|/kg 排序取 Top-N | 全为负 → 大概率 fl/fr 或 `response_sign` 配反，先查符号 |
+| **G1 候选件** | `sens_meta.json` 的 k0 与 G0 相差 ≤1%；`dK>0` 的件按 \|dK\|/kg 排序取 Top-N | 缺 k0 或 G0 基线 → `candidates` 默认拒绝；`--allow-unverified` 放行后 gate 仍标红。全为负 → 大概率 fl/fr 或 `response_sign` 配反，先查符号 |
 | **口径核对** | `check-config`：DSA 的 `measure.fl/fr/rl/rr` 与 plan 座点**同序**、load/fix 只用座点、overlay 的扭矩/预算/pid 与 plan 一致 | 1% 的 K 门禁只比结果；两边用同一组错座点时它不响，靠这一步拦 |
 | **G2 布局** | `g2-done` 回填 postprocess 迭代史：末两轮 K 与体积分数变化都 ≤0.5% 才算收敛 | 未收敛就只当筛选，报告里禁止写刚度提升 |
 | **结论** | 只有 G3（真实板 + 偏置 + 焊点）复算才能给增益结论 | 本技能永远不越过这条线 |
@@ -49,6 +49,7 @@ python scripts/plan.py init --out plan.json --model <case>/torsion.fem \
 python scripts/plan.py baseline --plan plan.json --out-file out/cases/torsion.out
 
 # G1：选候选件（sens_rank.csv / sens_meta.json 由 biw-thickness-sensitivity 产出）
+#     缺 k0 时默认拒绝，确认口径无法核对再加 --allow-unverified（gate 会标红）
 python scripts/plan.py candidates --plan plan.json \
        --sens out/sens/sens_rank.csv --meta out/sens/sens_meta.json --top 6
 
@@ -94,13 +95,30 @@ python skills/biw-overlay-topology/scripts/build_overlay.py out/overlay.json
 
 | `--converged` | 行为 |
 |---|---|
-| `auto`（默认） | 读 `--post`（`postprocess.py --json`）的 `history`，取末两轮 K 与体积分数变化，都 ≤`--tol`（默认 0.5%）才算收敛。**迭代史不足 3 轮就报错**，不把「没数据」当「收敛」 |
+| `auto`（默认） | 读 `--post`（`postprocess.py --json`）的 `history`，在**同一对轮次**上算 K 与体积分数变化，都 ≤`--tol`（默认 0.5%）才算收敛。三种情况直接报错而不是猜：迭代史 <3 轮、**体积分数有效轮次 <2**、**末两轮迭代号不连续** |
 | `yes` | 人工判定收敛。允许，但 `why` 里会留「未经迭代史校验」，报告也照抄这句 |
 | `no` | 人工判定未收敛（例如明显还在跳） |
+
+「体积分数有效轮次 <2」这条是 2026-12-14 补的：旧逻辑把没有 `volfrac` 的轮次过滤掉后
+只剩 1 轮，就把变化量当 0.0 —— 等于把「没有数据」判成「体积分数稳定」，
+和「没数据不等于收敛」是同一个坑。
 
 `history` 来自 `postprocess.py --out <topo.out>`；漏了这个参数就永远拿不到迭代史，
 只能退回人工判定。同一份 plan 可以反复改判：先跑 quick 判未收敛，跑完 final 再跑一次
 `g2-done` 覆盖掉，`gate` 会随之翻面。
+
+## G1 的基线核对
+
+`sens_meta.json` 缺 `k0`（`parse_sens` 没从 `.out` 读到 `RETAINED RESPONSES`），
+或者 plan 里还没有 G0 基线时，`candidates` **默认拒绝** —— 因为「选出了候选件」
+不等于「选对了」：两次分析的口径不一样，按 `|dK|/kg` 排出来的顺序本身就不可比。
+
+确实要跳过时用 `--allow-unverified`，但要注意两点：
+
+1. plan 里记 `baseline_checked: false` + `unverified: [...]`（缺什么写清楚）；
+2. `gate --stage g1` **会一直 FAIL** 并写出原因，报告也不给通过。
+
+旧 plan（没有 `baseline_checked` 字段）在 `gate` 里同样标红，不被默默放过。
 
 ## 报告的硬规则
 

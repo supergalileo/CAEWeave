@@ -188,6 +188,43 @@ OptiStruct 的 `DRESP1/2/3` 共用一套响应号命名空间，撞号是硬错�
 
 测试 overlay 80 → 83 checks（VOLFRAC 避开已有响应、DCONSTR SID 避开、`dresp_ids` 记录）。
 
+### 修：`g2-done` 把「没有体积分数」判成「体积分数稳定」
+
+`g2-done` 的 auto 判据原来这样写：
+
+```python
+vf = [r["volfrac"] for r in hist if r.get("volfrac") is not None]
+dv = abs(vf[-1] - vf[-2]) if len(vf) >= 2 else 0.0     # ← 不足两轮就 0.0
+```
+
+`history` 里某些轮没有 `VOLFRACTION`（`postprocess --out` 没给、或 `.out` 那几行缺失）
+时，`vf` 可能只剩 1 轮，`dv` 直接取 0.0 —— 只要 K 变化够小就判收敛。
+这和「没数据不等于收敛」是同一个坑，只是换了个位置。
+
+改法：
+
+- K 与体积分数都在**同一对轮次**上算（先筛出同时有 volfrac 的轮次，再取末两轮）；
+- 有效轮次 <2 → 报错，说清是 `--out` 没给还是 `.out` 缺行；
+- 末两轮迭代号不连续 → 报错（`history` 缺轮时收敛判据不可信）；
+- `why` 里写明用的是哪两轮（`第 39→40 轮`），不再只说「末两轮」。
+
+### 修：G1 缺 `k0` 仍标记完成
+
+`cmd_candidates` 原来只在 `k0` 存在时比对，缺了就静默跳过，`stages.g1.status` 照样写
+`done`，`gate` 报 PASS。而 `references/workflow.md` 写的是「缺 k0 会打印提示、不算通过」——
+提示没打印，通过倒是通过了。
+
+改法：
+
+- 缺 `k0` 或缺 G0 基线 → **默认拒绝**，说明「选出了件 ≠ 选对了」；
+- `--allow-unverified` 显式放行，plan 记 `baseline_checked: false` + `unverified: [...]`；
+- `gate --stage g1` 要求 `baseline_checked` 为真，否则 **FAIL** 并写出缺什么；
+  旧 plan 没有这个字段时同样标红，不被默默放过；
+- 终端在放行后提示「G1 门禁会一直标红」。
+
+测试 workflow 54 → 68 checks（体积分数不足两轮 / 完全没有 / 迭代号不连续 /
+K 不变但体积分数在跳 / 缺 k0 拒绝 / 放行留痕 / gate 标红 / 补 k0 后转绿 / 旧 plan 标红）。
+
 
 ## 2026-12-13
 

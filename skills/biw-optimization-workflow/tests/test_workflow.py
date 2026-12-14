@@ -276,8 +276,9 @@ def test_g2_done(tmp):
     check("converged 写回 plan", p["stages"]["g2"]["converged"] is True, p["stages"]["g2"])
     check("K 曲线首末被记下", abs(p["stages"]["g2"]["k_first"] - 1000) < 1
           and abs(p["stages"]["g2"]["k_final"] - 2008) < 1, p["stages"]["g2"])
-    check("判定依据写进 why", any("末两轮" in w for w in p["stages"]["g2"]["why"]),
-          p["stages"]["g2"].get("why"))
+    check("判定依据写进 why",
+          any("轮" in w and "K 变化" in w and "体积分数变化" in w
+              for w in p["stages"]["g2"]["why"]), p["stages"]["g2"].get("why"))
     rc2, out2, _e2 = run(pl.main, ["gate", "--plan", str(path), "--stage", "g2"])
     check("收敛后 G2 门禁通过", rc2 == 0 and "FAIL" not in out2, (rc2, out2))
 
@@ -385,10 +386,105 @@ def test_check_config(tmp):
     check("plan 未被 check-config 改动", json.loads(path.read_text(encoding="utf-8")) == p)
 
 
+def test_g2_done_guards(tmp):
+    """收敛判据不能把「没有体积分数」当成「体积分数稳定」。"""
+    pl, path, _occ = reach_g2(tmp)
+
+    # 有 3 轮 K、但只有 1 轮 volfrac → 旧逻辑 dv 默认 0.0，会把「没数据」判成收敛
+    hist = [dict(iter=1, compliance=1.0, volfrac=0.1, K_Nm_per_deg=1000.0),
+            dict(iter=2, compliance=1.0, volfrac=None, K_Nm_per_deg=2000.0),
+            dict(iter=3, compliance=1.0, volfrac=None, K_Nm_per_deg=2005.0)]
+    p1 = Path(tmp) / "one_vf.json"
+    p1.write_text(json.dumps({"iteration": 3, "history": hist}), encoding="utf-8")
+    rc, _o, err = run(pl.main, ["g2-done", "--plan", str(path), "--post", str(p1)])
+    check("体积分数只有 1 轮时拒绝（不当作稳定）",
+          rc is None and "体积分数历史不足两轮" in (err or ""), err)
+
+    # 完全不给 volfrac 同样拒绝
+    hist2 = [{k: v for k, v in r.items() if k != "volfrac"} for r in hist]
+    p2 = Path(tmp) / "no_vf.json"
+    p2.write_text(json.dumps({"iteration": 3, "history": hist2}), encoding="utf-8")
+    rc2, _o2, err2 = run(pl.main, ["g2-done", "--plan", str(path), "--post", str(p2)])
+    check("完全没有体积分数时拒绝", rc2 is None and "体积分数历史不足两轮" in (err2 or ""), err2)
+
+    # 末两轮迭代号不连续 → 拒绝（history 缺轮）
+    gap = [dict(iter=1, compliance=1.0, volfrac=0.1, K_Nm_per_deg=1000.0),
+           dict(iter=8, compliance=1.0, volfrac=0.1, K_Nm_per_deg=2000.0),
+           dict(iter=12, compliance=1.0, volfrac=0.1, K_Nm_per_deg=2005.0)]
+    p3 = Path(tmp) / "gap.json"
+    p3.write_text(json.dumps({"iteration": 12, "history": gap}), encoding="utf-8")
+    rc3, _o3, err3 = run(pl.main, ["g2-done", "--plan", str(path), "--post", str(p3)])
+    check("末两轮迭代号不连续时拒绝",
+          rc3 is None and "迭代号不连续" in (err3 or ""), err3)
+
+    # 同一对轮次上算两个指标：K 不变但体积分数在跳 → 判未收敛
+    jump = [dict(iter=1, compliance=1.0, volfrac=0.10, K_Nm_per_deg=1000.0),
+            dict(iter=2, compliance=1.0, volfrac=0.20, K_Nm_per_deg=2000.0),
+            dict(iter=3, compliance=1.0, volfrac=0.15, K_Nm_per_deg=2000.0)]
+    p4 = Path(tmp) / "jump.json"
+    p4.write_text(json.dumps({"iteration": 3, "history": jump}), encoding="utf-8")
+    rc4, _o4, _e4 = run(pl.main, ["g2-done", "--plan", str(path), "--post", str(p4)])
+    pp = json.loads(path.read_text(encoding="utf-8"))
+    check("K 不变但体积分数在跳 → 未收敛", rc4 == 1 and pp["stages"]["g2"]["converged"] is False,
+          pp["stages"]["g2"])
+
+
+def test_g1_requires_baseline_check(tmp):
+    """缺 k0 时选出了件 ≠ 选对了：G1 不能标记为通过。"""
+    pl, path, _rc, _e = init_plan(tmp)
+    outc = Path(tmp) / "t.out"
+    outc.write_text(OUT_COMPLIANCE, encoding="utf-8")
+    run(pl.main, ["baseline", "--plan", str(path), "--out-file", str(outc)])
+    sens, _meta = write_sens(tmp)
+
+    # meta 里没有 k0 → 默认拒绝
+    bare = Path(tmp) / "nok0.json"
+    bare.write_text(json.dumps({"n_dv": 3}), encoding="utf-8")
+    rc, _o, err = run(pl.main, ["candidates", "--plan", str(path), "--sens", str(sens),
+                                "--meta", str(bare), "--top", "2"])
+    check("缺 k0 时默认拒绝选件", rc is None and "基线一致性没法核对" in (err or ""), err)
+    check("拒绝时指明缺的是 k0", err and "k0" in err, err)
+
+    # 显式 --allow-unverified → 允许，但记录未核对
+    rc2, out2, _e2 = run(pl.main, ["candidates", "--plan", str(path), "--sens", str(sens),
+                                   "--meta", str(bare), "--top", "2",
+                                   "--allow-unverified"])
+    p = json.loads(path.read_text(encoding="utf-8"))
+    check("显式放行后能选件", rc2 == 0, (rc2, out2[-300:]))
+    check("放行时记 baseline_checked=False",
+          p["stages"]["g1"]["baseline_checked"] is False, p["stages"]["g1"])
+    check("放行时记下未核对原因",
+          any("k0" in u for u in p["stages"]["g1"]["unverified"]),
+          p["stages"]["g1"].get("unverified"))
+    check("终端提示门禁会标红", "标红" in out2, out2[-300:])
+
+    # gate 必须因此 FAIL —— 放行不等于通过
+    rc3, out3, _e3 = run(pl.main, ["gate", "--plan", str(path), "--stage", "g1"])
+    check("未核对基线时 G1 门禁失败", rc3 == 1 and "未核对基线一致性" in out3, (rc3, out3))
+
+    # 补上 k0 重跑 → 通过
+    sens2, meta2 = write_sens(tmp, tag="2")
+    rc4, _o4, _e4 = run(pl.main, ["candidates", "--plan", str(path), "--sens", str(sens2),
+                                  "--meta", str(meta2), "--top", "2"])
+    p4 = json.loads(path.read_text(encoding="utf-8"))
+    check("补上 k0 后 baseline_checked=True",
+          rc4 == 0 and p4["stages"]["g1"]["baseline_checked"] is True, p4["stages"]["g1"])
+    rc5, _o5, _e5 = run(pl.main, ["gate", "--plan", str(path), "--stage", "g1"])
+    check("补上 k0 后 G1 门禁通过", rc5 == 0, rc5)
+
+    # 旧 plan（无此字段）也要标红，而不是默默放过
+    p6 = json.loads(path.read_text(encoding="utf-8"))
+    del p6["stages"]["g1"]["baseline_checked"]
+    path.write_text(json.dumps(p6), encoding="utf-8")
+    rc6, out6, _e6 = run(pl.main, ["gate", "--plan", str(path), "--stage", "g1"])
+    check("旧 plan 缺 baseline_checked 时标红", rc6 == 1 and "未核对" in out6, (rc6, out6))
+
+
 def main():
     print("== test_workflow")
     tests = (test_init, test_baseline, test_candidates, test_overlay_config,
-             test_gate_and_report, test_g2_done, test_check_config)
+             test_gate_and_report, test_g2_done, test_check_config,
+             test_g2_done_guards, test_g1_requires_baseline_check)
     for fn in tests:
         with tempfile.TemporaryDirectory() as tmp:
             try:
