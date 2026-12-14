@@ -225,6 +225,27 @@ dv = abs(vf[-1] - vf[-2]) if len(vf) >= 2 else 0.0     # ← 不足两轮就 0.0
 测试 workflow 54 → 68 checks（体积分数不足两轮 / 完全没有 / 迭代号不连续 /
 K 不变但体积分数在跳 / 缺 k0 拒绝 / 放行留痕 / gate 标红 / 补 k0 后转绿 / 旧 plan 标红）。
 
+### 验证：`biw-overlay-topology` 首次在真实 BIW 上过 datacheck
+
+此前这个技能的所有验证都是「生成逻辑自洽」，没有一条证明 OptiStruct 真认这套 deck。
+这次用 Model3 BIW（VTD-DS-071 扭转，1,435,909 GRID / 1,332,662 壳 / 8.58 M DOF）
+跑了一遍，四条验收一次通过：
+
+| 验收项 | 结果 |
+|---|---|
+| 优化卡被识别 | `Total # of topology design elements : 43141` = 选域数；`Minimize Compliance`、volume fraction 1 / compliance 1 |
+| 设计层能消失 | 6 个 overlay PSHELL 全 `T0=0.00` / `T=0.80` |
+| 没有新建节点 | GRID 1,435,909 → 1,435,909；DOF 8,583,608 → 8,583,608 |
+| 只有预期警告 | 仅 `#1884`；`#1200` 与 6 条 `#347` 是原模型自带（基线 deck 同样有） |
+
+0 个 ERROR。单元增量对得上（CQUAD4 +41,915、CTRIA3 +1,226 = +43,141；PSHELL 135→141）。
+耗时：dry-run 22 s、生成 219 MB deck 43 s、datacheck 2 min 17 s。
+
+验收表与实测数字写进 SKILL 的「验收基线」一节，换车型照表核。
+
+> 这只证明卡片语法与设计域被接受，**不证明密度分布有意义**——
+> 要证明后者仍需跑完整优化 + G3 复算。
+
 
 ## 2026-12-13
 

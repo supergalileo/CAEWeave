@@ -214,6 +214,31 @@ K 曲线与增幅。阈值只是**看布局用的透镜**，不是保留标准�
 
 体积分数 0.10 时预算约 7.9 kg（13.8 m² 候选面 × 0.8 mm × 0.1）。
 
+## 验收基线（2026-12-14，OptiStruct 2020 实跑）
+
+本技能此前所有验证都是「生成逻辑自洽」，没有一条证明求解器真认这套 deck。
+下面这次是在真实 Model3 BIW 上跑的 datacheck，四条验收一次过。换车型照这张表核。
+
+**输入**：VTD-DS-071 扭转工况 deck（`biw-stiffness-header` 产出，SOL 101，1,435,909 GRID、
+1,332,662 壳、135 PSHELL、23 MAT1、8.58 M DOF、扭矩 2000 N·m）。
+**选域**：`region` x 1000–2000 / |y|<700 / z −50–200，`nz_min=0` → 选中 43,141 单元
+（1.41 m²，均 5.7 mm，6 种材料）。
+
+| 验收项 | 判据 | 本次结果 |
+|---|---|---|
+| ① 优化卡被识别 | `.out` 出现 `Total # of topology design elements` = 选域数 | **43,141** ✓；`Objective Function: Minimize Compliance`、`volume fraction responses: 1`、`compliance responses: 1` |
+| ② 设计层能消失 | `Shell Design Elements` 表里每个 overlay PSHELL 都是 `T0=0.00` / `T=<厚度>` | 6 个 PSHELL 全 `0.00 / 0.80` ✓；`.out` 另标 `PSHELL with membrane only data = 6` |
+| ③ 没有新建节点 | GRID 数与基线**完全相等**，DOF 也相等 | GRID 1,435,909 → **1,435,909**；DOF 8,583,608 → **8,583,608** ✓ |
+| ④ 只有预期警告 | 除 `#1884`（DESMAX<80 带 MINDIM）外无新增 | 只有 `#1884` ✓；`#1200`（`$HMxx` 元数据）与 6 条 `#347`（RBE3 近奇异）是**原模型自带**，基线 deck 里也有 |
+
+**0 个 ERROR。** 单元增量也对得上：CQUAD4 1,282,364 → 1,324,279（+41,915）、
+CTRIA3 50,298 → 51,524（+1,226），合计 +43,141；PSHELL 135 → 141。
+
+耗时（本机 16 核 / 43 GB）：dry-run 22 s、生成 219 MB deck 43 s、datacheck **2 min 17 s**。
+
+> 这一条**不能**代替求解验证：datacheck 只证明卡片语法与设计域被接受，
+> 不证明密度分布有意义。要证明后者，必须跑完整优化 + G3 复算。
+
 ## 参考
 
 | 文件 | 内容 |
