@@ -10,7 +10,7 @@
   * 每个数字都带 source（文件路径 + mtime），HTML 端可点开溯源。
 
 个人研究阶段的用法：
-    python collect_context.py --run-dir D:/workbuddySpace/hm/BIW_run_20261205 \
+    python collect_context.py --run-dir <BIW_run_xxx> \
         [--plan plan.json] [--g1-dir out_g1] [--g2-dir out_g2] \
         [--out report_context.json]
 """
