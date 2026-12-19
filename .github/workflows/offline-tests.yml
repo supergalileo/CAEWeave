@@ -4,6 +4,8 @@ name: offline tests
 # sessions (tests/test_server.py, tests/test_gui_tools.py) stay manual: they
 # start ANSA, consume a licence slot, and are meaningless on a GitHub runner.
 # Two SDK series are exercised: mcp 1.x (FastMCP) and 2.x (MCPServer).
+# The test list is discovered by tools/run_offline_tests.py, so a new suite is
+# picked up without editing this file. The Windows job covers path handling.
 
 on:
   push:
@@ -16,19 +18,29 @@ on:
 
 jobs:
   offline:
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
     strategy:
       fail-fast: false
       matrix:
         include:
-          - python-version: "3.10"
+          - os: ubuntu-latest
+            python-version: "3.10"
             mcp: "1.30.0"
-          - python-version: "3.11"
+          - os: ubuntu-latest
+            python-version: "3.11"
             mcp: "1.30.0"
-          - python-version: "3.13"
+          - os: ubuntu-latest
+            python-version: "3.13"
             mcp: "1.30.0"
-          - python-version: "3.11"
+          - os: ubuntu-latest
+            python-version: "3.11"
             mcp: "2"
+          - os: windows-latest
+            python-version: "3.11"
+            mcp: "1.30.0"
     steps:
       - uses: actions/checkout@v4
 
@@ -40,78 +52,36 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           if [ "${{ matrix.mcp }}" = "2" ]; then
-            pip install "mcp>=2,<3"
+            python -m pip install "mcp>=2,<3"
           else
-            pip install "mcp==${{ matrix.mcp }}"
+            python -m pip install "mcp==${{ matrix.mcp }}"
           fi
           python -c "import mcp; print('mcp', getattr(mcp, '__version__', 'unknown'))"
 
-      - name: ledger, checks and baselines
-        run: |
-          for t in tests/test_ledger.py tests/test_checks.py tests/test_baseline.py tests/test_doctor.py; do
-            echo "::group::$t"
-            set +e
-            python "$t" 2>&1 | tee /tmp/step.txt
-            code=${PIPESTATUS[0]}
-            set -e
-            echo "::endgroup::"
-            if [ "$code" -ne 0 ]; then
-              msg=$(tail -6 /tmp/step.txt | tr '\n' ' ' | cut -c1-900)
-              echo "::error title=$t failed (exit $code)::$msg"
-              exit "$code"
-            fi
-          done
+      - name: offline test suites (no ANSA, no licence)
+        run: python tools/run_offline_tests.py
 
       - name: module shadowing (read-before-assign, the F823 class)
         run: |
           python tools/check_shadowing.py
           python tests/test_shadowing_check.py
 
-      - name: MCP stdio contract
-        run: |
-          set +e
-          python tests/test_mcp.py 2>&1 | tee /tmp/mcp.txt
-          code=${PIPESTATUS[0]}
-          set -e
-          if [ "$code" -ne 0 ]; then
-            msg=$(tail -12 /tmp/mcp.txt | tr '\n' ' ' | cut -c1-900)
-            echo "::error title=tests/test_mcp.py failed::$msg"
-            exit "$code"
-          fi
-
-      - name: ANSA skill suites (no ANSA, no licence)
-        run: |
-          python skills/ansa-midsurface-mesh/tests/test_nas_checks.py
-          python skills/ansa-midsurface-mesh/tests/test_material_binding.py
-          python skills/ansa-midsurface-mesh/tests/test_delivery_io.py
-          python skills/ansa-midsurface-mesh/tests/test_process_part_glue.py
-          python skills/ansa-midsurface-mesh/tests/test_parallel_batch_reset.py
-          python skills/ansa-seam-weld/tests/test_seam_final_export.py
-          python skills/ansa-spot-weld/tests/test_spot_audit.py
-          python skills/ansa-spot-weld/tests/test_spot_verify.py
-          python skills/ansa-spot-weld/tests/test_spot_build_glue.py
-          python skills/ansa-adhesive-connection/tests/test_adh_audit.py
-          python skills/ansa-adhesive-connection/tests/test_adh_verify.py
-          python skills/biw-stiffness-header/tests/test_build_cases.py
-          python skills/biw-thickness-sensitivity/tests/test_build_deck.py
-          python skills/biw-overlay-topology/tests/test_overlay.py
-          python skills/biw-optimization-workflow/tests/test_workflow.py
-
       - name: doctor reports "no ANSA" cleanly on a bare runner
         run: |
           set +e
-          python ansa_doctor.py --local-only --config /tmp/none.json --json > /tmp/doctor.json
+          python ansa_doctor.py --local-only --config .ci_none.json --json > .ci_doctor.json
           code=$?
           set -e
           if [ "$code" -ne 2 ]; then
             echo "expected exit 2 (no ANSA), got $code"
-            cat /tmp/doctor.json
+            cat .ci_doctor.json
             exit 1
           fi
           python - <<'PY'
           import json
-          report = json.load(open("/tmp/doctor.json"))
+          report = json.load(open(".ci_doctor.json", encoding="utf-8"))
           assert report["status"] == "no_ansa", report["status"]
           assert report["installations"] == [], report["installations"]
           print("doctor: no_ansa as expected")
           PY
+          rm -f .ci_doctor.json .ci_none.json
