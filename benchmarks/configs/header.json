@@ -1,0 +1,24 @@
+{
+  "model": "<model>",
+  "seats": {
+    "F_L": 101,
+    "F_R": 102,
+    "R_L": 103,
+    "R_R": 104
+  },
+  "torsion": {
+    "front_mid": 110
+  },
+  "torsion_moment_Nm": 2000.0,
+  "bending_total_N": 3000.0,
+  "bending_auto_load": true,
+  "bending_load_nodes": {
+    "L": {},
+    "R": {}
+  },
+  "bending_auto_rbe2": true,
+  "mode_count": 10,
+  "mode_fmax": 60.0,
+  "constrain_mode": false,
+  "outdir": "<out>/header"
+}

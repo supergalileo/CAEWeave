@@ -1,0 +1,29 @@
+{
+  "title": "CAEWeave benchmark mini BIW DSA",
+  "model": "<model>",
+  "workdir": "<out>/dsa",
+  "jobname": "st",
+  "desmax": 1,
+  "threads": 4,
+  "objective": "auto",
+  "cases": [
+    {
+      "type": "torsion",
+      "label": "TORSION",
+      "fix": {"nodes": [900001, 900002], "dof": "123456"},
+      "load": [
+        {"node": 900005, "fz": -500.0},
+        {"node": 900007, "fz": 500.0}
+      ],
+      "arm_mm": 760.0,
+      "measure": {"fl": 900005, "fr": 900007, "rl": 900001, "rr": 900002}
+    }
+  ],
+  "design_vars": {
+    "kind": "PSHELL_T",
+    "lo_factor": 0.8,
+    "hi_factor": 1.2,
+    "min_t": 0.0
+  },
+  "output": {"sens_frequency": "FL"}
+}

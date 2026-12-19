@@ -32,6 +32,7 @@ TARGETS = (
     + [str(p.relative_to(ROOT)) for p in sorted((ROOT / "skills").glob("*/SKILL.md"))]
     + [str(p.relative_to(ROOT)) for p in sorted((ROOT / "skills").glob("*/references/*.md"))]
     + [str(p.relative_to(ROOT)) for p in sorted((ROOT / "docs").glob("*.md"))]
+    + [str(p.relative_to(ROOT)) for p in sorted((ROOT / "benchmarks").glob("*.md"))]
 )
 
 # Python sources are checked too: an example in a docstring is copied as often
