@@ -69,3 +69,6 @@ _replace_rules.txt
 BIW_总装_553引用_20261106/
 _verify_tmp/
 
+# synthetic benchmark fixture is intentionally tracked (the *.nas rule above is for real decks)
+!benchmarks/fixtures/*.nas
+
