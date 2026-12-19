@@ -1,7 +1,7 @@
 # HANDOFF — 接手 CAEWeave 前先读这里
 
 > 给下一个会话（人或 agent）的交接说明。目标：读这一份 + 三个文件，5 分钟内能改代码、能判断改动是否安全。
-> 最后更新：2026-12-12（以 `CHANGELOG.md` 顶部一节为准）
+> 最后更新：2026-12-19（以 `CHANGELOG.md` 顶部一节为准）
 >
 > 命名：项目 2026-12-12 起叫 **CAEWeave**（智能 CAE 工作流自动化工具集）。
 > **ANSA MCP** 降为「ANSA 连接器」的名字，模块名 `ansa_mcp_server.py`、22 个工具名、
@@ -12,8 +12,8 @@
 
 | 项 | 值 |
 |---|---|
-| 最新提交 | `git log -1` 为准；推送后 CI 四个 job 应为绿（红叉只出现在 12-05 中午 mcp 2.x 兼容那几次尝试） |
-| 技能 | 十个：中面网格 / 螺栓 / 焊缝 / 焊点 ACM / 胶粘 adhesive / 衬套 / **刚度·模态工况头文件 VTD-DS-071** / **料厚灵敏度 DSA** / **叠层壳拓扑优化** / **流程编排**（后四个不吃 ANSA） |
+| 最新提交 | `git log -1` 为准；推送后 CI 五个 job（Linux 3.10/3.11/3.13 × mcp1、3.11 × mcp2、Windows 3.11）应为绿 |
+| 技能 | 十一个：中面网格 / 螺栓 / 焊缝 / 焊点 ACM / 胶粘 adhesive / 衬套 / **刚度·模态工况头文件 VTD-DS-071** / **料厚灵敏度 DSA** / **叠层壳拓扑优化** / **流程编排** / **刚度优化报告 HTML**（后五个不吃 ANSA） |
 | 今天做完（12-07） | 修完 6.0 的四项：拆分多实例丢几何、`seam_final` 不导出 deck、遮蔽无自检（新增 `tools/check_shadowing.py` + CI）、`parallel_batch --reset`。拆分修复经 ANSA 24.1.2 实测（双位置文件 2 PSHELL / 12 面 / bbox 160 mm）。**第二轮全量审查又修六处**：`ANSA_HOME` 自动发现（连同 doctor 扫盘 + 认配置）、导出/保存回读字节数、`ansa_shutdown` 从未优雅退出（`session` 未注入）、`ansa_open` 对 CAD/`.ansa` 的 `merge` 假承诺（实为整库替换，现需 `confirm`）、空模型 `verify` 报 `pass`、ANSA 崩溃只说「连不上」。**第三轮（12-08）**：`attach` 连错端口会掐掉在用的会话、自动启动无提示、`get_entity_values` 查不到就抛 traceback（改完还返回过空结果）、`mesh` 空操作报 ok、docstring 的 `NODE` 应为 `GRID` |
 | 上一次实测工作区 | `<workdir>/hm/BIW_run_20261205/`（BIW 553）、`<workdir>/hm/class5_run_20261206/`（副车架，含 README）—— 本机已清，需要时重新生成 |
 | 12-09 补 | 体积门（`volume_geom.py` / `volume_check.py` / `make_summary.py --geom`）、`--target` 目标尺寸参数、连接侧四处修复；本机 `~/.workbuddy/skills/` 的三个 skill 已整体换成仓库 HEAD，**别再用绝对路径 exec 旧副本**（见 §7） |
@@ -22,13 +22,14 @@
 | 12-12 补（晚三） | 第十个技能 `biw-optimization-workflow`：只做编排（G0 基线 → G1 候选件 → G2 叠层 config），`plan.json` 钉住扭矩/座点/测量点/单位/K0 与 git 版本；门禁：DSA 的 k0 与 G0 差 >1% 停、候选件为空停、G2 未收敛则报告禁止写「刚度提升」。kg 预算原样传给 overlay，体积分数由 overlay 自己折算（它才知道面积与密度）。29 checks；G2→G3 未端到端验证 |
 | 12-12 补（晚二） | `biw-thickness-sensitivity` 三个 P0：①多工况刚度约束从单一 `constraints.lower` 改为 `lower_by_case.<LABEL>`（KTOR N·m/deg 与 KBEND N/mm 共用一个下界必然失效），缺工况直接报错；②多工况 + `objective=stiffness` 直接拒绝（`DESOBJ` 只能一个，其余工况不会进 `.sens`）；③`response_sign` 显式定符号，删掉「90% 为负就整体取正」的统计翻转（会把真实负灵敏度洗成正的），`.sens` 块长度/响应名对不上一律失败，不再按量级猜。④`run_optistruct` 清理并校验 `.out/.0.sens/.slk` 三件套（只删前两个时，旧 `.slk` 会让排序对着上一次的响应名）。测试 63→78 checks |
 | 12-12 补（晚） | 第九个技能 `biw-overlay-topology`（叠层壳拓扑优化）：候选钣金件复制一层、**共用原节点**、新单元号、按材料分 PSHELL（T0=0），体积分数约束下最小化柔度。Model3 实算：407 303 设计单元 / 13.83 m² / 79.2 kg 全保留，体积分数 0.1 → 7.9 kg；datacheck 8 583 608 DOF 与基线一致（证明无新节点）。卡片坑：自由格式 9 字段上限、DTPL 每卡 ≤6 PID 且 PID 不能续行、`MEMBSIZ` 走 `+` 续行、新编号要避开 CHEXA。新增 `test_overlay.py`（32 checks） |
+| 12-13~12-19 补 | 第十一个技能 `biw-stiffness-report`（四张交付表 + 优化产物 → 单文件 HTML，不依赖 ANSA）；12-14 修编排层 G2 门禁死锁与口径核对；12-17 overlay 完整优化链路首次跑通（76 min 47 s、6 轮收敛，K 6978→6981 N·m/deg）；12-19 文档口径统一到 11 个技能、`pyproject` 版本同步 |
 | 下一步 | 6.1 的**包边**（`Hemming_Type`，接口与缝焊同源但未验证）；class5 若要用仓库版 `split_step` 重跑，注意它把 N 个实例放进**同一个 STEP**（补 SRR），和 12-08 临时方案「每实例一个 .stp」输入格式不同 |
 
 ## 1. 先读三个文件
 
 | 顺序 | 文件 | 为什么 |
 |---|---|---|
-| 1 | `README.md` | 项目是什么、22 个工具、8 个 skill、已知限制 |
+| 1 | `README.md` | 项目是什么、22 个工具、11 个 skill、已知限制 |
 | 2 | `CHANGELOG.md` 顶部 3 节 | 最近改了什么、为什么，含负结果 |
 | 3 | `tests/README.md` | 哪些测试能随手跑、哪些要占 license |
 
@@ -37,6 +38,8 @@
 ## 2. 五分钟自检（不启动 ANSA、不占 license）
 
 ```bash
+python tools/run_offline_tests.py                  # 一键全部离线套件（38 个，CI 同入口）
+python benchmarks/run_benchmarks.py                # 合成 mini BIW 离线卡生成基准
 python ansa_doctor.py                              # 环境是否可用；0=可用 1=配置要改 2=没 ANSA
 python tests/test_ledger.py                        # 47 checks
 python tests/test_checks.py                        # 25 checks
@@ -69,12 +72,19 @@ python skills/ansa-adhesive-connection/tests/test_adh_audit.py    # 13
 python skills/ansa-adhesive-connection/tests/test_adh_verify.py   # 11
 python skills/biw-stiffness-header/tests/test_build_cases.py      # 72, VTD-DS-071 三工况
 python skills/biw-thickness-sensitivity/tests/test_build_deck.py  # 78, DSA deck/parse
-python skills/biw-overlay-topology/tests/test_overlay.py          # 53, 叠层设计域 + .dens
-python skills/biw-optimization-workflow/tests/test_workflow.py    # 29, 编排门禁
+python skills/biw-overlay-topology/tests/test_overlay.py          # 83, 叠层设计域 + .dens
+python skills/biw-optimization-workflow/tests/test_workflow.py    # 68, 编排门禁
+python skills/biw-stiffness-report/tests/test_report.py           # 53, HTML 报告口径
+python skills/ansa-bolt-connection/tests/test_bolt_files.py       # 4, 输入文件
+python skills/ansa-bolt-connection/tests/test_bolt_logic.py       # 9, 几何/卡片（fake ANSA）
+python skills/ansa-bushing-connection/tests/test_bushing_logic.py # 15, 刚度/PBUSH（fake ANSA）
+python tests/test_run_offline_tests.py                            # 3, 测试发现器
+python tests/test_benchmarks.py                                   # 2, benchmarks 烟雾
 ```
 
-全部应为 0 退出。CI（`.github/workflows/offline-tests.yml`）跑同一组，矩阵是
-Python 3.10/3.11/3.13 × mcp 1.x，外加 3.11 × mcp 2.x。
+全部应为 0 退出。CI（`.github/workflows/offline-tests.yml`）用
+`tools/run_offline_tests.py` 跑全部 38 个离线套件（Linux 3.10/3.11/3.13 × mcp 1.x、
+3.11 × mcp 2.x，另加 Windows 3.11 × mcp 1.x），新测试文件不用改 YAML 自动发现。
 
 需要真 ANSA 的只有两条，别在 CI 里跑：`tests/test_server.py batch`、`tests/test_gui_tools.py`。
 
@@ -86,14 +96,17 @@ ansa_iap.py            IAP 协议层（官方参考实现有 3 个 bug，这里�
 ansa_ledger.py         operation_id 幂等台账（success/pending/unknown/partial/failed）
 ansa_checks.py         快照 / 差异 / 结构自检的注入脚本
 ansa_doctor.py         安装诊断：找 ANSA、校验 mcp.json、打印可粘贴片段
-skills/                十个技能；ansa-midsurface-mesh 最大，焊点/胶粘是 12-05 新增，
-                       biw-thickness-sensitivity（12-10）与 biw-stiffness-header（12-12）
-                       纯求解器侧，不依赖 ANSA
+skills/                十一个技能；ansa-midsurface-mesh 最大，焊点/胶粘是 12-05 新增，
+                       biw-thickness-sensitivity（12-10）、biw-stiffness-header（12-12）、
+                       biw-overlay-topology / biw-optimization-workflow（12-12）、
+                       biw-stiffness-report（12-13）纯求解器侧或纯离线，不依赖 ANSA
   └─ scripts/nas_checks.py       导出后自证（读 .nas 回来判门禁）
   └─ scripts/material_binding.py  项目材料写入 MAT1 并回读
   └─ scripts/delivery_io.py       staging → 原子发布；失败件进 _failed/
 tests/                 服务端测试 + baselines/（可执行基线）+ manual/
-tools/                 build_api_index.py（API 索引）、switch_ansa.py（切版本）
+benchmarks/            合成 mini BIW 离线基准（fixtures + configs + run_benchmarks.py）
+tools/                 build_api_index.py（API 索引）、switch_ansa.py（切版本）、
+                       run_offline_tests.py（离线测试发现/执行，CI 同入口）
 ```
 
 ## 4. 这个仓库的约定（改动时必须遵守）
@@ -139,6 +152,7 @@ tools/                 build_api_index.py（API 索引）、switch_ansa.py（切
 | 叠层设计域的 INCLUDE / 大字段 / 未支持单元预检查 | 只在合成夹具上验证（include 递归、`GRID*` 16 列、`CQUAD8` 拦截）；**没有在真实多文件整车 deck 上跑过** |
 | 叠层拓扑的刚度增益 | 共面共节点：面内偏高、面外缺平行轴（`2D` 对 `8D`），净误差方向不确定。Model3 只跑到 quick 8 轮，且未做第三阶段真实偏置+焊点复算 |
 | 焊接螺母与橡胶件的处理 | class5 里按接口处理（不进壳网格、不建 CBUSH/CBAR），**这是判断不是验证**：对偶件不在模型内，没有两侧结构可连 |
+| 衬套/螺栓离线套件 | 新增的 `test_bushing_logic.py`（15）与 `test_bolt_logic.py`（9）用 fake ANSA 覆盖几何分组、刚度公式、卡片/PBUSH/PBARL 回写；**不证明真实 ANSA 的 API 行为**，真 ANSA 实测记录仍是各自 SKILL 里的那几次 |
 
 ## 6. 待办（按优先级）
 
@@ -170,12 +184,13 @@ tools/                 build_api_index.py（API 索引）、switch_ansa.py（切
 1. **包边**：`Hemming_Type`，接口与缝焊同源但未验证。
    点焊（`ansa-spot-weld`）与胶粘（`ansa-adhesive-connection`）已于 2026-12-05 完成。
 2. **胶接的失效表示**：现在只有 adhesive 刚度砖；要做胶层失效得换 COHESIVE / CELAS，接口同源未验证。
-3. **`benchmarks/`**：把 540 件数据变成可复现的 20 件子集（合成或脱敏几何 + 期望产出 + 一键脚本）。卡在「哪些模型能脱敏出仓库」。
+3. **`benchmarks/`**：最小合成样例已建（`benchmarks/fixtures/mini_biw.nas` + 两个离线卡生成阶段）；把 540 件数据变成可复现子集仍卡在「哪些模型能脱敏出仓库」。
 4. **版本矩阵**：23.0.0 / 24.1.2 / 25.x 各跑一次 smoke（ping + `ansa_status` + 小网格），做成表格而不是口头声明。
 5. **网页侧**（API 做不了，需管理员）：About 描述仍是单技能文案、topics 为空、Discussions 未开。
 6. **`biw-overlay-topology` 后续**（按评审清单）：多材料质量预算（`DRESP1 MASS`，需先在
    2020 上验卡片）、多预算（1/2/3/4 kg）批量优化与方案对比报告、真实加强板 + 点焊连接
    建模（第三阶段）、用灵敏度先筛候选件再自动建叠层设计域。
+7. **四项功能候选的取舍与顺序**：见 [docs/feature-backlog.md](docs/feature-backlog.md)（2026-12-19；先叠层质量预算，再模态灵敏度，包边/胶接失效待样本）。
 
 ## 7. 踩过的坑（省你半天）
 
@@ -266,4 +281,4 @@ tools/                 build_api_index.py（API 索引）、switch_ansa.py（切
 2. 先补离线测试（会失败），再改实现。
 3. 跑第 2 节全部命令 + `python ansa_doctor.py`。
 4. 同步 `README.md` / `USAGE.md` / 相关 `SKILL.md`。
-5. 小步提交 → 推送 → 看 CI 四个 job 是否全绿。
+5. 小步提交 → 推送 → 看 CI 五个 job 是否全绿。

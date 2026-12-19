@@ -17,11 +17,13 @@
 **当前版本**：以 [CHANGELOG.md](CHANGELOG.md) 顶部一节为准（版本号即日期，本文不再另写）。
 实测环境 ANSA 24.1.2；随包的 API 索引取自 23.1.1 安装目录（5 689 条函数），
 装的是别的版本就用 `tools/build_api_index.py` 重建，见 [USAGE.md](USAGE.md) 第 9 节。
-最近四版：2026-12-13 新增 `biw-stiffness-report`（四张交付表 + 优化产物 → 单文件 HTML 报告，
-**不需要 ANSA**）；2026-12-12 品牌升级为 CAEWeave；同一天新增 `biw-overlay-topology`（叠层壳拓扑优化）
-与 `biw-optimization-workflow`（把灵敏度与拓扑串成 G0→G1→G2 的编排层），并修掉 DSA 的多工况
-约束与符号猜测；2026-12-10 新增 `biw-thickness-sensitivity`（OptiStruct DSA，**不需要 ANSA**）；
-2026-12-05 新增 `ansa-spot-weld`（焊点 ACM）与 `ansa-adhesive-connection`（胶粘 adhesive）。
+最近几版：2026-12-19 文档口径统一到 11 个技能、版本号同步（无功能变化）；
+2026-12-17 `biw-overlay-topology` 完整优化链路首次跑通（76 min，6 轮收敛）；
+2026-12-14 修编排层 G2 门禁死锁与口径核对缺失；2026-12-13 新增 `biw-stiffness-report`
+（四张交付表 + 优化产物 → 单文件 HTML 报告，**不需要 ANSA**）；2026-12-12 品牌升级为
+CAEWeave，同日新增 `biw-overlay-topology`（叠层壳拓扑优化）与 `biw-optimization-workflow`
+（把灵敏度与拓扑串成 G0→G1→G2 的编排层），并修掉 DSA 的多工况约束与符号猜测；
+更早版本见 [CHANGELOG.md](CHANGELOG.md)。
 
 ---
 
@@ -29,7 +31,7 @@
 
 | # | 能力 | 现状 | 具体是什么 |
 |---|---|---|---|
-| 1 | **AI 与 CAE 软件集成** | 已实现（ANSA） | 22 个 MCP 工具 + 10 个 Agent Skill。Agent 读懂任务后调工具，工具在 ANSA 进程内执行真实 Python，拿到的是数据库对象，不是截图识别 |
+| 1 | **AI 与 CAE 软件集成** | 已实现（ANSA） | 22 个 MCP 工具 + 11 个 Agent Skill。Agent 读懂任务后调工具，工具在 ANSA 进程内执行真实 Python，拿到的是数据库对象，不是截图识别 |
 | 2 | **CAE 前处理自动化** | 已实现 | 装配 STEP 拆单件与分类、中面抽取（含二遍救援）、壳网格（`.ansa_mpar` + `.ansa_qual` 驱动）、螺栓（2 RBE2 + CBAR）、焊缝（RBE2 / CBAR / 实体 CHEXA+RBE3 / 四边形共节点四种表示）、焊点 ACM（按 2T/3T/4T/5T 分层）、胶粘 adhesive（胶厚按 shell gap）、橡胶衬套 CBUSH |
 | 3 | **工程工作流自动化** | 已实现 | 目录批量（`_progress.jsonl` 断点续跑、分块、多进程并行）、单件全流程串成一条命令、跑完出四张交付表与质检门、失败件进 `_failed/` 不污染交付 |
 | 4 | **模型质量检查与验证** | 已实现 | 模型快照 / 快照差异 / 结构自检；导出后把 `.nas` 读回来核对（`nas_checks.py`）；连接 deck 门禁（PSOLID→MAT1 闭环、自由节点、砖厚分布）；写操作幂等台账（`operation_id`）区分「API 返回了」和「模型真的变了」 |
@@ -46,8 +48,8 @@ AI Agent（WorkBuddy / Claude Code / Cursor / Codex）
 │  Connector 层   ANSA MCP  ← 当前的第一个连接器            │
 │                 ansa_mcp_server.py · 22 tools · 幂等台账  │
 │                 ansa_iap.py（IAP 线协议，重写官方实现）    │
-│  Skill 层       10 个 Agent Skill：SKILL.md + 可 exec 脚本│
-│                 后四个只吃求解器 deck，不碰 ANSA           │
+│  Skill 层       11 个 Agent Skill：SKILL.md + 可 exec 脚本│
+│                 后五个只吃求解器 deck/表，不碰 ANSA        │
 │  验证层         ansa_checks（快照/差异/自检）              │
 │                 各技能的 deck 门禁与导出后读回             │
 └──────────────────────────────────────────────────────────┘
@@ -88,6 +90,8 @@ G2 未收敛时报告只写「候选布局」，不写「刚度提升」。
 | Nastran 求解执行 | Planned | 目前只生成 Nastran 格式的工况文件（`.bdf`），不负责提交求解 |
 | 几何前处理（CAD 修复 / 包边） | 部分 | 拆分与分类已实现；包边（`Hemming_Type`）未做，见 [HANDOFF.md](HANDOFF.md) 待办 |
 
+候选取舍与建议顺序见 [docs/feature-backlog.md](docs/feature-backlog.md)（2026-12-19）。
+
 ## 目录
 
 | 路径 | 内容 |
@@ -98,7 +102,8 @@ G2 未收敛时报告只写「候选布局」，不写「刚度提升」。
 | `ansa_iap.py` | IAP 协议实现（重写了官方参考实现） |
 | `ansa_ledger.py` | 写操作幂等台账 |
 | `tests/` | 分层测试（12 个文件；除 2 个要真 ANSA 的，其余离线可跑），见 [tests/README.md](tests/README.md) |
-| `docs/` | 设计调研与实测记录（如 [连接建模 API 调研](docs/connectivity_api_survey_2026-11-10.md)） |
+| `docs/` | 设计调研与实测记录（如 [连接建模 API 调研](docs/connectivity_api_survey_2026-11-10.md)、[功能候选取舍与排期](docs/feature-backlog.md)） |
+| `benchmarks/` | 合成 mini BIW 离线基准：`python benchmarks/run_benchmarks.py`，见 [benchmarks/README.md](benchmarks/README.md) |
 | `tools/switch_ansa.py` | 列出本机 ANSA 安装并切换 MCP 配置里的 `ANSA_HOME` |
 | `tools/build_api_index.py` | 从 ANSA 自带 Sphinx 文档生成 `ansa_api_search` 索引 |
 | `tools/sync_skills.py` | 把 `skills/` 同步到 agent 的 skill 目录；`--check` 查漂移，`--install-hook` 装 pre-push 自动同步 |
@@ -362,7 +367,7 @@ evidence: transport=ok · script=returned · model=GRID +1 · engineering=unveri
 - 从节点 = 孔半径 + 5 mm 内的整圈节点，靠**角度缺口 ≤45°**判完整性
 - 多层板合并到同一片 RBE2；单层板（焊接螺栓/盲孔）只建 1 片、不建梁
 
-安装：`python tools\sync_skills.py`（七个技能一起同步；`--check` 查漂移，别手工复制——12-08 就是旧快照把已修的 bug 又踩了一遍）。
+安装：`python tools\sync_skills.py`（十一个技能一起同步；`--check` 查漂移，别手工复制——12-08 就是旧快照把已修的 bug 又踩了一遍）。
 
 用法（在 `ansa_run_python` / `ansa_run_async` 里执行）：
 
@@ -399,7 +404,7 @@ RESULT = run({
 - 板位不用手输：沿轴线在橡胶跨度内做 1 mm 直方图，自动取两块板的 z 位置（class5 上误差 <0.5 mm）
 - 孔缘环半径也从网格量（`_auto_band` 取"第一个已有 ≥6 个节点的半径"），不用假设 31.5 mm
 
-安装：`python tools\sync_skills.py`（六个技能一起同步，别手工复制）。
+安装：`python tools\sync_skills.py`（十一个技能一起同步，别手工复制）。
 
 用法（在 `ansa_run_python` / `ansa_run_async` 里执行）：
 
@@ -601,6 +606,8 @@ base.GetEntityCardValues(deck, ent, fields)
 ## 测试
 
 ```bash
+python tools/run_offline_tests.py    # 一键跑全部离线套件（CI 同一入口，自动发现）
+python benchmarks/run_benchmarks.py  # 合成 mini BIW 的离线卡生成基准
 python tests/test_ledger.py          # 离线，不启动 ANSA，不占 license
 python tests/test_checks.py          # 离线，快照/差异/自检的代码契约
 python tests/test_baseline.py        # 离线，基线文件自检；给 out_dir 可断言真实跑完的结果
@@ -608,12 +615,12 @@ python tests/test_mcp.py             # MCP stdio 契约，不启动 ANSA
 python tests/test_server.py batch    # 真实 batch 实例，跑完自动退出
 python tests/test_gui_tools.py       # 真实 gui 实例，验截图/菜单/异步任务
 python skills/ansa-midsurface-mesh/tests/test_volume_check.py   # 体积门，离线
-python skills/ansa-midsurface-mesh/tests/test_target_length.py  # --target，离线
-python skills/ansa-seam-weld/tests/test_connection_fixes.py     # 连接侧修复，离线
-python skills/ansa-bolt-connection/tests/test_bolt_files.py      # 螺栓输入，离线
+python skills/ansa-bolt-connection/tests/test_bolt_logic.py     # 螺栓几何/卡片，离线
+python skills/ansa-bushing-connection/tests/test_bushing_logic.py  # 衬套刚度/PBUSH，离线
 ```
 
-前四条不占 license，装完先跑它们。见 [tests/README.md](tests/README.md)。
+前一行（`run_offline_tests.py`）覆盖全部离线套件（含 3.10/3.11/3.13 与 Windows CI）；
+需要 license 的只有 `test_server.py` 和 `test_gui_tools.py`。见 [tests/README.md](tests/README.md)。
 
 ## 已知限制
 

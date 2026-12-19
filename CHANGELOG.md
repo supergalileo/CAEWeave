@@ -6,8 +6,80 @@
 > AI-Powered CAE Workflow Automation），**ANSA MCP** 转为其中「ANSA 连接器」的名字。
 > 本文件中 12-12 之前的条目保留当时的旧名，属历史记录，不回溯改写。
 
-**当前版本：2026-12-17**。版本号就是日期，以本文件最上面的一节为准；
+**当前版本：2026-12-19**。版本号就是日期，以本文件最上面的一节为准；
 README / USAGE 不再各自写版本号，改动到这里就同步。
+
+## 2026-12-19
+
+### 文档：功能候选取舍（模态灵敏度 / 包边 / 胶接失效 / overlay 质量预算）
+
+新增 `docs/feature-backlog.md`，把 HANDOFF §6 挂着的四项功能写成可执行的取舍表：
+现状、验证门槛、工作量、风险与建议顺序。结论：**P1 叠层质量预算**（现有
+`mass_kg_target` 只支持单材料折算、`budget.mode=mass` 直接拒绝，`DRESP1 MASS` 需真实
+OptiStruct 验证）；**P2 模态灵敏度**（`FREQ` 响应卡已记在 references，解析/符号/模态
+跟踪未做）；**P3 包边**（`AutoSetConnectivity` 不支持 `Hemming_Type`，要显式连通性，
+等真实包边样本）；**P4 胶接失效**（失效口径/材料参数未定，先调研不写代码）。
+README / HANDOFF 增加指向；`tests/test_no_abs_paths.py` 的活文档范围加入 `benchmarks/*.md`。
+
+### 新增：`benchmarks/` 最小合成样例（2 个离线阶段）
+
+README 里的整车批量/求解性能数字依赖私有几何与 ANSA/OptiStruct license，公开仓库无法
+复现；为让「离线链路可重复」有据可查，新增 `benchmarks/`：
+
+- `fixtures/mini_biw.nas`：纯合成 41 行小 deck（2 块 CQUAD4 + PSHELL/MAT1、4 个座点
+  RBE2、门槛/前中点、4 个 DSA 节点），列宽 ≤72，不含任何真实车型数据；
+- `run_benchmarks.py`：两个离线阶段——`biw-stiffness-header` 生成扭转/弯曲/模态三个
+  deck，`biw-thickness-sensitivity` 生成 SOL 200 DSA deck；逐项断言 `BEGIN BULK` 唯一、
+  `SOL 101/103/200`、`FORCE`/`EIGRL`/`DESVAR`/`DVPREL1`/`DEQATN`/`DESOBJ`、≤72 列、
+  `ENDDATA` 收尾，失败即非 0；
+- `benchmarks/README.md` 明确写出「不能复现什么」；`tests/test_benchmarks.py` 2 项烟雾；
+  默认输出 `benchmarks/out/` 已入 `.gitignore`。
+
+### 测试：衬套/螺栓离线套件补齐（15 + 9）
+
+`ansa-bushing-connection` 此前 **0 测试**，`ansa-bolt-connection` 只有 4 项输入文件测。
+本次用 fake `ansa` 模块补两套（无 ANSA、无 license）：
+
+- `test_bushing_logic.py`（15）：`_stiffness` K 顺序与公式、`rigid_rocking` / 废弃的
+  `scale_radial` / 缺孔警告；`_group_axes` 同轴合并（含反向）、平行/斜交分开与排序；
+  `_gap_deg`、`_auto_band`、`_ring`、`_plates` 双峰；`_bushing_specs` 的 geo 兜底与
+  axis 简写；`build` 的 point/spanning 节点位置、2 RBE2、卡片；`_rewrite_pbush` 把
+  粘连的 PBUSH 改回自由格式。
+- `test_bolt_logic.py`（9）：`_frame`/`_gap_deg`/`_grab`；`_plan` 两层拆两侧、
+  `single_side` 合并、偏心孔忽略、单孔按单板；`build_connections` 2 RBE2 + 1 CBAR、
+  `PBARL ROD`、`DIM1` 经实体回写；`patch_pbarl_dims` 只补缺 DIM1 的行。
+- 这些只证明 fake 环境下的几何/卡片逻辑，**真实 ANSA 行为仍以实测记录为准**（已记入
+  HANDOFF §5 未验证清单）。
+
+### 测试：CI 覆盖全部离线套件 + Windows job
+
+此前 CI 只跑离线套件的一部分（13 个测试文件没接进工作流，`biw-stiffness-report`
+甚至完全不在 CI），文档却写「跑同一组」。新增 `tools/run_offline_tests.py`：
+按文件名发现 `tests/test_*.py` 与 `skills/*/tests/test_*.py`，排除需要 ANSA license 的
+`test_server.py` / `test_gui_tools.py` 与 `tests/manual/`，支持词过滤、`--list`、空选
+报退出码 2；以同一解释器作为子进程逐个执行并汇总。
+
+- `.github/workflows/offline-tests.yml` 改为统一调用该脚本；矩阵保留 Linux
+  3.10/3.11/3.13 × mcp 1.x 与 3.11 × mcp 2.x，**新增 Windows 3.11 × mcp 1.x**；
+  Windows job 用 `shell: bash`，doctor 检查改用相对路径（原 `/tmp/...` 在 Windows
+  不可移植）。
+- 新增 `tests/test_run_offline_tests.py`（3 项）锁住发现/排除/过滤/`--list`/空选退出码。
+- 当前发现 **38 个离线套件**；新测试文件无需改 YAML。
+
+### 改：文档口径对齐到 11 个技能 + 版本号同步
+
+12-13 新增第十一个技能 `biw-stiffness-report` 后，README / README.en / USAGE / HANDOFF
+仍写着 10 个（部分还停在 8 个），USAGE 技能表少了叠层拓扑、流程编排、刚度报告三行，
+英文 README 完全没有报告技能；`pyproject.toml` 版本仍停在 `2026.12.12`。本次统一：
+
+- README / README.en / USAGE / HANDOFF 的技能数改为 11，USAGE 表补齐三个 BIW 技能；
+  README.en 补 `biw-stiffness-report`（能力表、BIW 链、技能表）；
+- README「最近几版」跟上 12-14（G2 门禁死锁修复）与 12-17（overlay 完整链路首次跑通）；
+- tests/README 与 USAGE / HANDOFF 里过期的断言计数对齐（overlay 83 / workflow 68 /
+  报告 53 / build_deck 78 等），补上之前缺行的 `test_report.py`；
+- `pyproject.toml` 版本同步为 `2026.12.19`。
+
+只有文档与版本号，无代码行为变化。
 
 ## 2026-12-17
 

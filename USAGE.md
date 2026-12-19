@@ -1,12 +1,12 @@
 # 使用文档 · CAEWeave
 
 CAEWeave（智能 CAE 工作流自动化工具集 / AI-Powered CAE Workflow Automation）的操作手册。
-**MCP 服务**负责能动手（22 个工具，即 ANSA 连接器 "ANSA MCP"），**Skill** 负责知道怎么动（十个领域工作流）。
+**MCP 服务**负责能动手（22 个工具，即 ANSA 连接器 "ANSA MCP"），**Skill** 负责知道怎么动（十一个领域工作流）。
 两者可以分开用，一起装才是完整链路。
 
 - 适用：Windows + BETA CAE ANSA（实测 24.1.2，23.x 需自行复核）
 - 许可：MIT
-- 内容：`ansa_mcp_server.py`（ANSA 连接器）+ 22 个 MCP 工具 + 8 个 Agent Skill + 一批可离线运行的脚本
+- 内容：`ansa_mcp_server.py`（ANSA 连接器）+ 22 个 MCP 工具 + 11 个 Agent Skill + 一批可离线运行的脚本
 
 ---
 
@@ -26,7 +26,7 @@ CAEWeave（智能 CAE 工作流自动化工具集 / AI-Powered CAE Workflow Auto
 | `biw-overlay-topology` | 候选钣金件复制一层（共用原节点、T0=0）作附加材料设计域，体积分数约束下最小化柔度 → 加强板该加在哪；`.dens` 出密度分布与 K 曲线 | 真实厚度偏置与焊点（第三阶段自己做） |
 | `biw-optimization-workflow` | 把上面两个串成一条流程：`plan.json` 钉口径、G1 选件、G2 出叠层 config、门禁拦住口径不一致与未收敛 | 不建模、不解算；真实加强板+焊点（G3）不在范围 |
 
-十个技能各自带 `SKILL.md`（触发词、流程、坑表）和 `scripts/`（可直接 `exec` 的脚本），
+十一个技能各自带 `SKILL.md`（触发词、流程、坑表）和 `scripts/`（可直接 `exec` 的脚本），
 细节看技能目录，本文只讲怎么装、怎么验、怎么排错。
 
 ---
@@ -139,7 +139,7 @@ python tools\build_api_index.py
 
 ## 3. 装 Skill
 
-一条命令把十个技能同步到 agent 的 skill 目录（不指定就用 WorkBuddy 的技能目录）：
+一条命令把十一个技能同步到 agent 的 skill 目录（不指定就用 WorkBuddy 的技能目录）：
 
 ```bat
 python tools\sync_skills.py              :: 复制 + 清理仓库里已删除的旧文件
@@ -160,10 +160,13 @@ python tools\sync_skills.py --install-hook   :: 装 pre-push 钩子，推送前�
 | 衬套 | `skills\ansa-bushing-connection\` |
 | 刚度/模态工况头文件 | `skills\biw-stiffness-header\` |
 | 料厚灵敏度 | `skills\biw-thickness-sensitivity\` |
+| 叠层壳拓扑优化 | `skills\biw-overlay-topology\` |
+| 刚度优化编排 | `skills\biw-optimization-workflow\` |
+| 刚度优化报告 | `skills\biw-stiffness-report\` |
 
 **别手工复制。** 12-08 的 class5 全链路跑在 `~/.workbuddy/skills/` 的旧快照上
 （seam-weld 停在 11-21、midsurface 停在 12-05），把仓库 12-07 已修的两个 bug
-重新发现了一遍，白丢一天。`sync_skills.py` 只碰这十个目录，其他技能不动；
+重新发现了一遍，白丢一天。`sync_skills.py` 只碰这十一个目录，其他技能不动；
 `--check` 可以随时确认安装副本与仓库是否一致。
 
 `SKILL.md` 的 `description` 会自动触发——说「抽中面划 5mm 网格」「建螺栓连接」「这几根焊缝连起来」「建一个衬套连接」时 agent 会加载对应技能。
@@ -405,6 +408,8 @@ ACM 建不出的点自动降 RBE2 并逐个列出。`SOLID-NUGGET` 在本版本�
 ## 8. 自检
 
 ```bash
+python tools\run_offline_tests.py        # 一键全部离线套件（38 个，自动发现；CI 同入口）
+python benchmarks\run_benchmarks.py      # 合成 mini BIW 离线卡生成基准
 .venv\Scripts\python.exe tests\test_ledger.py      # 离线 47 项
 .venv\Scripts\python.exe tests\test_checks.py      # 离线 25 项，快照/差异/自检的代码契约
 .venv\Scripts\python.exe tests\test_baseline.py    # 离线 7 项；给 out_dir 可断言真实运行结果
@@ -413,7 +418,8 @@ ACM 建不出的点自动降 RBE2 并逐个列出。`SOLID-NUGGET` 在本版本�
 .venv\Scripts\python.exe tests\test_gui_tools.py        # 会启动 ANSA（gui），占 license
 ```
 
-前四条不占 license，装完先跑它们。后两条各自启动一个实例，跑完自动退出。
+除后两条会启动 ANSA 外都不占 license；`tools\run_offline_tests.py` 是 CI 的同一入口
+（可用词过滤，如 `run_offline_tests.py bushing bolt`）。后两条各自启动一个实例，跑完自动退出。
 
 技能的离线套件（纯标准库，不启动 ANSA）：
 
@@ -430,10 +436,15 @@ python skills\ansa-midsurface-mesh\tests\test_target_length.py       # --target 
 python skills\ansa-seam-weld\tests\test_seam_final_export.py
 python skills\ansa-seam-weld\tests\test_connection_fixes.py         # 连接侧 10 项
 python skills\ansa-bolt-connection\tests\test_bolt_files.py          # 螺栓输入 4 项
+python skills\ansa-bolt-connection\tests\test_bolt_logic.py          # 螺栓几何/卡片 9 项
+python skills\ansa-bushing-connection\tests\test_bushing_logic.py    # 衬套刚度/PBUSH 15 项
 python skills\ansa-spot-weld\tests\test_spot_audit.py
 python skills\ansa-adhesive-connection\tests\test_adh_audit.py
 python skills\biw-stiffness-header\tests\test_build_cases.py     # VTD-DS-071 三工况 72 项
-python skills\biw-thickness-sensitivity\tests\test_build_deck.py # DSA deck/parse 63 项
+python skills\biw-thickness-sensitivity\tests\test_build_deck.py # DSA deck/parse 78 项
+python skills\biw-overlay-topology\tests\test_overlay.py         # 叠层设计域 + .dens 83 项
+python skills\biw-optimization-workflow\tests\test_workflow.py   # 编排门禁 68 项
+python skills\biw-stiffness-report\tests\test_report.py         # HTML 报告口径 53 项
 ```
 
 `volume_geom.run()` 需要真 ANSA；只有它的 `shell_volume()` 用 fake 实体离线测过。

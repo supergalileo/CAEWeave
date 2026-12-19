@@ -11,12 +11,15 @@ run casually; the rest start ANSA and consume a licence.
 | `test_launch_home.py` | no | <1 s | `resolve_ansa_home()`: usable `ANSA_HOME` wins, a stale one must not shadow a real install, discovery failure falls back, the error names the doctor (9 checks) |
 | `test_fmt.py` | no | <1 s | result formatter contract: notes are rendered, a failed census is never printed as "unchanged", a refusal never claims a model change, and `get_entity_values` builds a script that ends in an expression (13 checks) |
 | `test_mcp.py` | no | ~3 s | MCP stdio handshake, tool list, a read-only tool call |
-| `test_sync_skills.py` | no | <1 s | `tools/sync_skills.py` on temp dirs: copy, detect a changed file, detect and prune a stale one, `--no-prune`, `--check` exit codes (15 checks) |
+| `test_sync_skills.py` | no | <1 s | `tools/sync_skills.py` on temp dirs: copy, detect a changed file, detect and prune a stale one, `--no-prune`, `--check` exit codes (19 checks) |
 | `test_no_abs_paths.py` | no | <1 s | no drive-letter paths in the living docs (`CHANGELOG.md` exempt): placeholders only. `http(s)://` is stripped first so an `<svg xmlns=...>` literal is not mistaken for a drive path (5 checks) |
+| `test_run_offline_tests.py` | no | ~1 s | `tools/run_offline_tests.py`: discovers all offline suites, excludes `test_server.py` / `test_gui_tools.py` / `tests/manual/`, word filters, `--list`, empty selection exits 2 (3 tests) |
+| `test_benchmarks.py` | no | ~1 s | `benchmarks/run_benchmarks.py` on the synthetic mini BIW deck: both offline stages pass and write their decks; the fixture has no proprietary data and stays ≤72 columns (2 tests) |
 | `skills/biw-stiffness-header/tests/test_build_cases.py` | no | ~3 s | VTD-DS-071 case headers on a synthetic model: `F = 2.0e6 / b` uses the left-right y span (the sibling skill got half the torque from `load[0]`, so the number is asserted, not just the card layout); `EIGRL` is `SID,V1,V2,ND` with ND an integer; a model with its own `SOL/CEND/SUBCASE` must not put a second `BEGIN BULK` in the new deck (`key = line[:8]` reads `"BEGIN BU"`, so the old `== "BEGIN"` never matched); models that still carry `SPC1`/`FORCE` with our ids are reported because Nastran unions same-SID constraints silently; RBE2 quadrant picking and the confirmation SVG (72 checks) |
 | `skills/biw-thickness-sensitivity/tests/test_build_deck.py` | no | ~3 s | DSA deck builder + `.sens` parser + report: model case control is stripped (a second `BEGIN BULK` is a hard `#2452`), `DEQATN` equation at column 17, `DCONSTR` bound keeps its decimal point, torque summed from load coordinates (two points per side ≠ half), `NEGKTOR` sign, `.sens` blocks mapped by response name, SVG is valid XML. 2026-12-12 additions: every case needs **its own** stiffness lower bound (`lower_by_case`; KTOR N·m/deg vs KBEND N/mm cannot share one scalar), multi-case + `objective=stiffness` is refused instead of silently optimising only subcase 1, `response_sign` is the only way to flip dK (the statistical 90%-negative rule is gone), block-length and response-name mismatches are fatal instead of guessed, and the runner clears/validates `.out/.0.sens/.slk` as one set (78 checks) |
-| `skills/biw-overlay-topology/tests/test_overlay.py` | no | ~3 s | overlay design domain: the copy shares the original node ids (a new node set would change the DOF count), new element ids clear **every** C-card (a deck with CHEXA above the shell max produced `ERROR 13 Element repeated`), overlay PSHELL stops after PID/MID/T so `T0` stays 0, DTPL is fixed-field with ≤6 PIDs and `MEMBSIZ` on a `+` line (free format caps at 9 fields → `#1993`; PID continuations → `#1485/#1490`), mass from `MAT1` RHO in t/mm³ (field 5 once the name is stripped), `DESOBJ` lands in the **target** subcase even when the deck has no `DISPLACEMENT/STRESS`, `INCLUDE` recursion, large-field `GRID*`/`CQUAD4*`, and hard errors for `CQUAD8`/unresolved PID/bad RHO/ambiguous `selection`/missing torque; `.dens`/`.out` with `K = T²/(2C)`, and a `mass_kg_target` budget that build_overlay converts to a volume fraction itself (53 checks) |
-| `skills/biw-optimization-workflow/tests/test_workflow.py` | no | ~1 s | orchestration gates: G0 reads the same K the two skills will use (compliance `T²/(2C)` and the `KTOR` equation must agree within 1 %), G1 refuses a DSA baseline more than 1 % away from G0 and drops non-positive dK unless forced, G2's config carries only the **kg** budget (the volume-fraction conversion belongs to build_overlay, which knows area and density), and the report refuses to claim a stiffness gain while G2 is unconverged (29 checks) |
+| `skills/biw-overlay-topology/tests/test_overlay.py` | no | ~3 s | overlay design domain: the copy shares the original node ids (a new node set would change the DOF count), new element ids clear **every** C-card (a deck with CHEXA above the shell max produced `ERROR 13 Element repeated`), overlay PSHELL stops after PID/MID/T so `T0` stays 0, DTPL is fixed-field with ≤6 PIDs and `MEMBSIZ` on a `+` line (free format caps at 9 fields → `#1993`; PID continuations → `#1485/#1490`), mass from `MAT1` RHO in t/mm³ (field 5 once the name is stripped), `DESOBJ` lands in the **target** subcase even when the deck has no `DISPLACEMENT/STRESS`, `INCLUDE` recursion, large-field `GRID*`/`CQUAD4*`, and hard errors for `CQUAD8`/unresolved PID/bad RHO/ambiguous `selection`/missing torque; `.dens`/`.out` with `K = T²/(2C)`, and a `mass_kg_target` budget that build_overlay converts to a volume fraction itself (83 checks) |
+| `skills/biw-optimization-workflow/tests/test_workflow.py` | no | ~1 s | orchestration gates: G0 reads the same K the two skills will use (compliance `T²/(2C)` and the `KTOR` equation must agree within 1 %), G1 refuses a DSA baseline more than 1 % away from G0 and drops non-positive dK unless forced, G2's config carries only the **kg** budget (the volume-fraction conversion belongs to build_overlay, which knows area and density), and the report refuses to claim a stiffness gain while G2 is unconverged (68 checks) |
+| `skills/biw-stiffness-report/tests/test_report.py` | no | ~1 s | report layer: missing tables are marked `not_provided` (never zero-filled), the gate reads the newest file in a family by mtime, G1 `pct10` / `eff` match `biw-thickness-sensitivity`'s `make_report.py`, and user data is escaped in the HTML render layer (53 checks) |
 | `test_shadowing_check.py` | no | <1 s | `tools/check_shadowing.py`: an F823-class bug (a function reads a module, then assigns to the same name) is reported; assign-then-read, parameters and `global` are not. Also asserts the repository itself has zero hits (13 checks) |
 | `test_baseline.py` | no | <1 s | executable baselines: `baselines/midsurface_540.json` (doc-derived, 7 checks) and `baselines/gemo_95.json` (measured here, 10 checks). Part/shell counts, Casting passes, hardware breakdown, PSHELL thickness read from the delivered decks, shared-output gates; `--selftest` (18 checks) proves the gates fire on drift |
 | `test_server.py` | yes, batch | ~20 s | real meshing session: operation-id replay, entity-count delta, overwrite guards (8 assertions) |
@@ -27,6 +30,8 @@ run casually; the rest start ANSA and consume a licence.
 Run from the repository root with the interpreter that has `mcp` installed:
 
 ```bash
+python tools/run_offline_tests.py    # discovers and runs every offline suite
+python benchmarks/run_benchmarks.py  # synthetic mini-BIW offline deck benchmark
 python tests/test_ledger.py          # offline, no licence
 python tests/test_checks.py          # offline, no licence
 python tests/test_doctor.py          # offline, no licence
@@ -39,6 +44,7 @@ python skills/biw-stiffness-header/tests/test_build_cases.py       # VTD-DS-071 
 python skills/biw-thickness-sensitivity/tests/test_build_deck.py   # DSA deck/parse/report, no licence
 python skills/biw-overlay-topology/tests/test_overlay.py           # overlay design domain + .dens, no licence
 python skills/biw-optimization-workflow/tests/test_workflow.py     # orchestration gates, no licence
+python skills/biw-stiffness-report/tests/test_report.py            # HTML report layer, no licence
 python tests/test_baseline.py        # baseline file sanity; add --selftest or an out_dir
 python tests/test_baseline.py --baseline tests/baselines/gemo_95.json out/gemo_run2 --casting out/gemo_cast3
                                      # assert a finished gemo run against the measured baseline
@@ -48,7 +54,7 @@ python tests/manual/gui_regression.py gui
 python tests/manual/step_pipeline.py path/to/model.step
 ```
 
-The spot-weld skill ships its own offline suites (20 checks, no ANSA, no licence):
+The spot-weld skill ships its own offline suites (39 tests, no ANSA, no licence):
 
 ```bash
 python skills/ansa-spot-weld/tests/test_spot_audit.py       # plate count per spot
@@ -56,7 +62,7 @@ python skills/ansa-spot-weld/tests/test_spot_verify.py      # deck gates
 python skills/ansa-spot-weld/tests/test_spot_build_glue.py  # descending find_exactly, fake manager
 ```
 
-The adhesive skill ships its own offline suites (14 checks, no ANSA, no licence):
+The adhesive skill ships its own offline suites (24 tests, no ANSA, no licence):
 
 ```bash
 python skills/ansa-adhesive-connection/tests/test_adh_audit.py    # plate pairing, class rules
@@ -84,10 +90,23 @@ python skills/ansa-seam-weld/tests/test_seam_final_export.py  # deck export + RB
 python skills/ansa-seam-weld/tests/test_connection_fixes.py   # 10: no-FE detection, fe_type, rigid-element cleanup
 ```
 
-The bolt skill ships one (no ANSA, no licence):
+The bolt skill ships two offline suites (13 tests, no ANSA, no licence; the second
+uses a fake `ansa` module to exercise the geometry and card path):
 
 ```bash
 python skills/ansa-bolt-connection/tests/test_bolt_files.py    # 4: CAD suffixes, missing paths, skipped report
+python skills/ansa-bolt-connection/tests/test_bolt_logic.py    # 9: ring gap, grab window, _plan layers,
+                                                               #    build_connections (2 RBE2 + 1 CBAR, DIM1),
+                                                               #    patch_pbarl_dims
+```
+
+The bushing skill ships one offline suite (15 tests, no ANSA, no licence, fake
+`ansa` module): `_stiffness` K order / rigid rocking / obsolete fix, `_group_axes`
+coaxial merge vs parallel/skew separation, ring gap / auto band / plate peak, bushing
+spec resolution, `build` card layout (point vs spanning, 2 RBE2), and `_rewrite_pbush`:
+
+```bash
+python skills/ansa-bushing-connection/tests/test_bushing_logic.py
 ```
 
 `volume_geom.run()` still needs a real ANSA; only its `shell_volume()` is covered
@@ -101,9 +120,12 @@ already holds to a running session.
 `test_ledger.py` and `test_server.py` print `N passed, M failed` and exit
 non-zero on failure, so they work in CI without pytest.
 
-`.github/workflows/offline-tests.yml` runs the offline subset above on Python
-3.10 / 3.11 / 3.13 for every push and pull request; ANSA-dependent tests stay
-manual by design.
+`tools/run_offline_tests.py` discovers every `tests/test_*.py` and
+`skills/*/tests/test_*.py` (excluding `test_server.py` / `test_gui_tools.py` and
+`tests/manual/`) and is the single entry point used by
+`.github/workflows/offline-tests.yml`: Python 3.10 / 3.11 / 3.13 with mcp 1.x,
+Python 3.11 with mcp 2.x, plus a Windows 3.11 job. ANSA-dependent tests stay
+manual by design. Locally pass words to filter: `run_offline_tests.py bushing bolt`.
 
 ## Measured baselines
 

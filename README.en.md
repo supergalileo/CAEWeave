@@ -24,18 +24,18 @@ pre-processors and solvers; see [Architecture](#architecture) and
 |---|---|
 | Version | dated; see [CHANGELOG](CHANGELOG.md) |
 | Tested on | Windows 10, ANSA 24.1.2 (23.0.0+ claimed, unverified per release) |
-| Size | 22 MCP tools · 10 agent skills · offline test suites |
+| Size | 22 MCP tools · 11 agent skills · offline test suites |
 | Licence | MIT |
 
 ## What it does
 
 | # | Capability | Status | What it actually is |
 |---|---|---|---|
-| 1 | **AI ↔ CAE integration** | shipped (ANSA) | 22 MCP tools + 10 agent skills; the agent calls a tool, the tool runs real Python inside ANSA |
+| 1 | **AI ↔ CAE integration** | shipped (ANSA) | 22 MCP tools + 11 agent skills; the agent calls a tool, the tool runs real Python inside ANSA |
 | 2 | **Pre-processing automation** | shipped | STEP assembly split & classification, mid-surfacing (with a second rescue pass), shell meshing driven by `.ansa_mpar` / `.ansa_qual`, bolts (2×RBE2 + CBAR), seam welds (4 representations), spot welds (ACM, per layer 2T/3T/4T/5T), adhesive (thickness = shell gap), rubber bushings (CBUSH) |
 | 3 | **Workflow automation** | shipped | directory batch with `_progress.jsonl` resume, chunking, parallel workers, four delivery tables + quality gates, failed parts kept out of the delivery folder |
 | 4 | **Model QC & verification** | shipped | `snapshot` / `diff` / `verify`, exported `.nas` read back and checked, connection deck gates, idempotent write ledger that separates "the API returned" from "the model changed" |
-| 5 | **Analysis assistance** | shipped (cases + DSA) | VTD-DS-071 torsion / bending / modal case-control headers in two formats; OptiStruct SOL 200 native DSA thickness sensitivity → `.sens` ranking and a Markdown report |
+| 5 | **Analysis assistance** | shipped (cases + DSA + topology + report) | VTD-DS-071 torsion / bending / modal case-control headers in two formats; OptiStruct SOL 200 native DSA thickness sensitivity → `.sens` ranking and a Markdown report; overlay-shell topology design domain (volume-fraction-constrained compliance minimisation); a G0→G1→G2 orchestration workflow with gates; and a single-file HTML stiffness report (no ANSA) |
 | 6 | **Extensible connector architecture** | layering in place, integrations pending | connectors and skills are independent; HyperMesh, other pre-processors and solvers are [Roadmap](#roadmap--planned), **no code yet** |
 
 ## Architecture
@@ -48,8 +48,8 @@ AI agent (WorkBuddy / Claude Code / Cursor / Codex)
 │  Connector layer   ANSA MCP  ← the first connector       │
 │                    ansa_mcp_server.py · 22 tools · ledger│
 │                    ansa_iap.py (IAP wire protocol)        │
-│  Skill layer       10 agent skills: SKILL.md + scripts   │
-│                    four run on decks, no ANSA            │
+│  Skill layer       11 agent skills: SKILL.md + scripts   │
+│                    five run on decks, no ANSA            │
 │  Verification      ansa_checks (snapshot/diff/verify)    │
 │                    deck gates + read-back in each skill  │
 └──────────────────────────────────────────────────────────┘
@@ -80,6 +80,7 @@ launches fail with WinError 10054. `ansa_iap.py` is a rewrite.
 | G0 baseline | `biw-optimization-workflow` | what the convention is (torque / seats / measure points / K0) | `plan.json` |
 | G1 screen | `biw-thickness-sensitivity` | **which parts** are worth touching (ΔK%/kg) | `sens_rank.csv` |
 | G2 layout | `biw-overlay-topology` | **where on that part** to add material | `.dens` + thresholded area / added mass |
+| Report | `biw-stiffness-report` | how to present G0–G2 results to reviewers | single-file `report.html` + `report_context.json` |
 | G3 verify | outside this repo | gain with a real patch, offset and spot welds | a re-solved deck |
 
 `plan.py` runs G0→G1→G2 and gates both hand-offs: the DSA baseline more than 1 % away
@@ -96,6 +97,9 @@ Explicitly separated from what has actually been run — none of this exists yet
 | Abaqus / ANSYS solver invocation | Planned | No code. The only solver automation today is OptiStruct (SOL 200 DSA for the thickness skill), submitted via `optistruct.bat` and parsed from `.sens` — not a general solver wrapper |
 | Nastran solve execution | Planned | Nastran decks (`.bdf`) are *generated* only; submission is not implemented |
 | Hemming (`Hemming_Type`) | Partly | Splitting/classification shipped; hemming not implemented — see [HANDOFF.md](HANDOFF.md) |
+
+Candidate prioritisation (modal sensitivity / hemming / adhesive failure / overlay
+mass budget) is recorded in [docs/feature-backlog.md](docs/feature-backlog.md).
 
 ## Install (3 steps)
 
@@ -153,7 +157,7 @@ index, so point `ANSA_API_INDEX` at a clone or run `tools/build_api_index.py`.
 | GUI | `ansa_screenshot` `ansa_gui_state` `ansa_gui_menu` |
 | Docs | `ansa_api_search` |
 
-## The 10 skills
+## The 11 skills
 
 | Skill | Input → output |
 |---|---|
@@ -167,6 +171,7 @@ index, so point `ANSA_API_INDEX` at a clone or run `tools/build_api_index.py`.
 | `biw-thickness-sensitivity` | OptiStruct SOL 200 DSA deck → `.sens` ranking, +10 % / −10 % scenarios, Markdown report (no ANSA) |
 | `biw-overlay-topology` | overlay-shell topology design domain: duplicate candidate panels on the same nodes, new element ids, T0 = 0, volume-fraction-constrained compliance minimisation → where reinforcement belongs (no ANSA) |
 | `biw-optimization-workflow` | orchestration only: one `plan.json` freezes the baseline convention, G1 picks parts by ΔK%/kg, G2 emits the overlay config, and the gates refuse a mismatched baseline or an unconverged layout (no solver, no FE parsing) |
+| `biw-stiffness-report` | four pre-processing delivery tables + optimisation outputs → one traceable self-contained HTML report (pre-processing coverage, gates, G0 baseline, G1 sensitivity, G2 topology, provenance); missing inputs are marked `not_provided`, never zero-filled (no ANSA) |
 
 Each skill ships `SKILL.md` (triggers, workflow, pitfalls) and `scripts/` you can
 `exec` directly — the MCP server is optional for them.
@@ -217,6 +222,8 @@ Performance (ANSA 23.0.0, GT 710, Win10): launch 12.8 s gui / 4.0 s batch;
 ## Tests
 
 ```bash
+python tools/run_offline_tests.py   # every offline suite, same entry point as CI
+python benchmarks/run_benchmarks.py # synthetic mini-BIW offline deck-generation benchmark
 python tests/test_ledger.py      # offline: idempotency ledger, 47 checks
 python tests/test_checks.py      # offline: snapshot/diff/verify script contract
 python tests/test_baseline.py    # offline: measured baselines and their gates
@@ -226,10 +233,11 @@ python tests/test_server.py batch   # starts ANSA (licence)
 python tests/test_gui_tools.py      # starts ANSA gui (licence)
 ```
 
-The skill suites are offline too:
-`skills/ansa-midsurface-mesh/tests/test_nas_checks.py` and its three siblings.
-CI runs only the offline set (`.github/workflows/offline-tests.yml`) on Python
-3.10 / 3.11 / 3.13.
+The skill suites are offline too and are discovered automatically by
+`tools/run_offline_tests.py` (bushing and bolt logic, spot weld, adhesive, seam
+weld, meshing, and the BIW deck/report skills).
+CI (`.github/workflows/offline-tests.yml`) runs all of them on Python 3.10 /
+3.11 / 3.13 (mcp 1.x), Python 3.11 (mcp 2.x), plus a Windows 3.11 job.
 
 ## Known limits
 
@@ -258,6 +266,7 @@ CI runs only the offline set (`.github/workflows/offline-tests.yml`) on Python
 | [CHANGELOG.md](CHANGELOG.md) | what changed and why, including negative results |
 | [tests/README.md](tests/README.md) | how the test layers work |
 | [skills/ansa-midsurface-mesh/SKILL.md](skills/ansa-midsurface-mesh/SKILL.md) | the meshing workflow in detail |
-| [docs/](docs/) | design surveys (connection API) |
+| [docs/](docs/) | design surveys (connection API), [feature backlog and priority](docs/feature-backlog.md) |
+| [benchmarks/](benchmarks/) | synthetic mini-BIW offline benchmark and what it can (not) reproduce |
 
 MIT, see [LICENSE](LICENSE).
