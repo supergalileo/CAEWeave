@@ -578,7 +578,7 @@ def add_relationship(table, src_srr_id, shell, new_rep, next_id):
     return next_id + 1, next_id
 
 
-def replicate_instances(table, keep_ids, geo_ids, geo, shell, later_mats, srr=None):
+def replicate_instances(table, keep_ids, geo_ids, geo, shell, later_mats, srr=None, first_m=None):
     """One geometry copy per extra assembly placement, each baked, one table.
 
     `table` must already hold the first placement, baked. The first copy keeps
@@ -594,7 +594,10 @@ def replicate_instances(table, keep_ids, geo_ids, geo, shell, later_mats, srr=No
     shared = keep_ids - geo_ids
     next_id = (max(table) + 1) if table else 1
     all_ids = set(keep_ids)
+    inv_first = mat_inv_rigid(first_m) if first_m else None
     for m in later_mats:
+        if inv_first:
+            m = mat_mul(m, inv_first)     # table already carries first_m
         copy, mapping, next_id = clone_geometry(table, geo_ids, next_id)
         table.update(copy)
         ids_k = shared | {mapping[i] for i in geo_ids}
@@ -621,7 +624,7 @@ def replicate_instances(table, keep_ids, geo_ids, geo, shell, later_mats, srr=No
             solids_k = [j for j in ids_k
                         if etype(table.get(j, "")) == "MANIFOLD_SOLID_BREP"]
             add_rep_items(table, geo, solids_k)
-        bake_ids(table, ids_k, m)
+        bake_ids(table, {mapping[i] for i in geo_ids}, m)
         all_ids |= ids_k
     return table, all_ids
 
@@ -1182,7 +1185,7 @@ def split(src, out_dir, dry_run=False, keep_local=False, min_solids=1,
             srr_id = (idx["srr_geo"].get(p["shell"]) or (None, None))[0]
             table, ids = replicate_instances(table, p["ids"], p["geo_ids"],
                                              p["geo"], p["shell"], mats[1:],
-                                             srr=srr_id)
+                                             srr=srr_id, first_m=first)
             p["copied_instances"] = len(mats)
         elif p["n_instances"] > 1 and not keep_local:
             p["instance_warning"] = ("装配实例 %d，但只找到 %d 个变换；"

@@ -372,6 +372,47 @@ def test_bake_ids_skips_vector():
     check("vector untouched", table[2] == "VECTOR('',#9,1.)", table[2])
 
 
+def test_replicates_shot_from_baked_geometry():
+    """Extra instances are placed relative to the first, never double-baked.
+
+    The table already carries the first placement (M0). A later instance Mi
+    must clone from that and apply Mi * inv(M0) - applying Mi directly put the
+    class5 M8 nuts at x = Mi * M0 (18 of 31 missed their holes), and baking the
+    shared product entities again shifted them once per copy.
+    """
+    mod = load_module()
+    first = [[1.0, 0, 0, 10.0], [0, 1.0, 0, 0], [0, 0, 1.0, 0], [0, 0, 0, 1.0]]
+    later = [[1.0, 0, 0, 30.0], [0, 1.0, 0, 0], [0, 0, 1.0, 0], [0, 0, 0, 1.0]]
+    table = {
+        1: "CARTESIAN_POINT('',(10.,0.,0.))",      # geometry, baked by first
+        99: "CARTESIAN_POINT('',(10.,0.,0.))",     # geometry-side context
+        98: "CARTESIAN_POINT('',(15.,0.,0.))",     # shared product origin
+        20: "ADVANCED_BREP_SHAPE_REPRESENTATION('',(#1),#99)",
+        15: "SHAPE_REPRESENTATION('',(#20),#98)",
+        14: "SHAPE_REPRESENTATION_RELATIONSHIP('','',#15,#20)",
+    }
+    keep = {1, 99, 98, 20, 15, 14}
+    geo_ids = {1, 99, 20}
+    out, _ids = mod.replicate_instances(table, keep, geo_ids, 20, 15, [later], srr=14,
+                                        first_m=first)
+    xs = {}
+    for i, raw in out.items():
+        if raw.startswith("CARTESIAN_POINT"):
+            xs[i] = raw
+    # clone of #1 and #99 are the new points: they must sit at x = 30
+    def xval(raw):
+        m = re.search(r"\((-?[0-9.]+),", raw or "")
+        return float(m.group(1)) if m else None
+    pts = sorted(xval(raw) for i, raw in xs.items() if i not in (1, 98, 99))
+    check("clone points land at the later placement (x=30)",
+          pts == [30.0, 30.0], str(pts))
+    check("first-placement geometry stays at x=10",
+          xval(xs.get(1)) == 10.0 and xval(xs.get(99)) == 10.0,
+          str(xs.get(1)))
+    check("shared product origin baked only once (x=15)",
+          xval(xs.get(98)) == 15.0, str(xs.get(98)))
+
+
 def main():
     try:
         test_placements_detects_both()
@@ -381,6 +422,7 @@ def main():
         test_single_instance_is_untouched()
         test_clone_rewrites_only_internal_refs()
         test_bake_ids_skips_vector()
+        test_replicates_shot_from_baked_geometry()
     except Exception as exc:  # noqa: BLE001
         global FAIL
         import traceback
