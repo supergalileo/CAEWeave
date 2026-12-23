@@ -11,6 +11,20 @@ README / USAGE 不再各自写版本号，改动到这里就同步。
 
 ## 2026-12-23
 
+### 改：螺栓 RBE2 优先抓 washer 壳节点 + 参数化网格预设对齐
+
+- `bolt_connection._scan_holes` 现在附加 `mesh.IsolateWashers(shells)` 识别到的 washer 壳节点到孔；
+  `_plan` 有 washer 时直接用 washer 节点集合建 RBE2（`grab="washer"`），无 washer 才回退
+  `D/2 + grab_grow` 半径抓取（`grab="radius"`）；build 结果输出 `grab` 计数。
+  class5 用桌面参数（孔/凸台/翻边识别开启）实测：23/31 抓 washer，8 个无 washer 位置回退；
+  螺母节点 9–16 → 12–41，`gap_deg > 45°` 从 5 个降到 2 个（HXM113-0600 b01/b02，60°）。
+  新增 `test_washer_nodes_override_radius_grab`。
+- `presets/5MM.ansa_qual` 同步为桌面实际使用文件（warping ON、aspect 8、tria 25/140 等）；
+  mpar 与桌面一致（此前重跑误用了 12-08 旧改版，孔/凸台识别关闭，washer 为 0）。
+  重跑网格 22 件 66,282 壳（例件 washer 0→80 片），体积门 22/22（−0.73%..+0.13%）。
+- 耗时：`volume_geom.py` 22 件串行 6m16 是最大瓶颈；改 6 进程分片并行后 2m09（−4m07）。
+
+### 修：`split_step` 多实例复制...
 ### 修：`split_step` 多实例复制把绝对矩阵二次施加到已烘焙几何
 
 用仓库版拆分流程重跑 class5 时，31 个焊接螺母只有 13 个落在结构孔位上，其余 18 个坐标漂移

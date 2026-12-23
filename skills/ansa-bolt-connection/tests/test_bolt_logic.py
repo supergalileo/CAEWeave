@@ -217,6 +217,16 @@ class TestPlan(unittest.TestCase):
         self.assertEqual(p["sides"][0]["n"], 12)
         self.assertEqual(p["sides"][0]["holes"], 2)
 
+    def test_washer_nodes_override_radius_grab(self):
+        ns = load()
+        holes = self._setup(ns)
+        holes[0]["washer_nodes"] = {7, 8, 9}
+        plan = ns["_plan"](GEO, holes, {"grab_grow": 5.0})
+        side0, side1 = plan[0]["sides"]
+        self.assertEqual(side0["nodes"], [7, 8, 9])
+        self.assertEqual(side0["grab"], "washer")
+        self.assertEqual(side1["grab"], "radius")
+
     def test_single_hole_is_treated_as_single_plate(self):
         ns = load()
         base = ns["base"]

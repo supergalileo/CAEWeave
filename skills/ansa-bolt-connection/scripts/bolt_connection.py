@@ -199,7 +199,63 @@ def _scan_holes():
               "D": round(b.get_entity_values(DECK, ["D"])["D"], 2)} for b in bl]
     for b in bl:
         base.DeleteEntity(b)
+    _attach_washers(holes)
     return holes
+
+
+def _attach_washers(holes):
+    """Give every hole the node ids of its washer shells, when the mesh has any.
+
+    A washer ring is part of the meshed plate around the hole: the RBE2 has to
+    hold the washer nodes (the load path of a bolted joint); the old radius rule
+    (D/2 + grab_grow) fell back to grabbing the hole edge only.  Runs only
+    inside ANSA; a missing/muted `mesh.IsolateWashers` leaves holes untouched so
+    the radius fallback still works.
+    """
+    try:
+        from ansa import mesh as mesh_api
+        shells = base.CollectEntities(DECK, None, "SHELL")
+        washers = mesh_api.IsolateWashers(shells, False) or []
+    except Exception as exc:  # noqa: BLE001
+        return 0
+    if not washers:
+        return 0
+    n_assigned = 0
+    for w in washers:
+        try:
+            nodes = base.CollectEntities(DECK, w, "GRID") or []
+            nid = [n._id for n in nodes]
+            if len(nid) < 2:
+                vals = w.get_entity_values(DECK, ["G1", "G2", "G3", "G4"]) or {}
+                nid = [vals[k]._id if hasattr(vals[k], "_id") else vals[k]
+                       for k in ("G1", "G2", "G3", "G4") if k in vals]
+        except Exception:  # noqa: BLE001
+            continue
+        if not nid:
+            continue
+        try:
+            wpos = base.GetEntityPosition(w) if hasattr(base, "GetEntityPosition") else None
+        except Exception:  # noqa: BLE001
+            wpos = None
+        if wpos is None:
+            pts = [n.position for n in nodes] if nodes else []
+            if not pts:
+                continue
+            wpos = [sum(p[k] for p in pts) / len(pts) for k in range(3)]
+        best, bd = None, 1e18
+        for h in holes:
+            d2 = sum((h["pos"][k] - wpos[k]) ** 2 for k in range(3))
+            if d2 < bd:
+                best, bd = h, d2
+        if best is None:
+            continue
+        lim = best["D"] / 2.0 + 12.0
+        if bd ** 0.5 > lim:
+            continue
+        cur = best.setdefault("washer_nodes", set())
+        cur.update(int(i) for i in nid)
+        n_assigned += 1
+    return len(washers)
 
 
 def _plan(geo, holes, PARAMS):
@@ -224,7 +280,8 @@ def _plan(geo, holes, PARAMS):
             rr = [w[k] - s * v[k] for k in range(3)]
             if math.sqrt(sum(t * t for t in rr)) > on_axis:
                 continue                                    # not this bolt
-            cand.append({"s": round(s, 2), "pos": h["pos"], "D": h["D"]})
+            cand.append({"s": round(s, 2), "pos": h["pos"], "D": h["D"],
+                         "washer": h.get("washer_nodes")})
         cand.sort(key=lambda x: x["s"])
 
         clusters, cur = [], []
@@ -254,12 +311,20 @@ def _plan(geo, holes, PARAMS):
             s_hi = max(c["s"] for c in side) + 2.5
             centre = [sum(c["pos"][k] for c in side) / len(side) for k in range(3)]
             radius = max(c["D"] for c in side) / 2.0 + grow
-            ids = _grab(centre, radius, v, p0, s_lo, s_hi, pos)
+            wids = set()
+            for c in side:
+                wids.update(int(x) for x in (c.get("washer") or ()) if int(x) in pos)
+            if wids:
+                ids = sorted(wids)
+                source = "washer"
+            else:
+                ids = _grab(centre, radius, v, p0, s_lo, s_hi, pos)
+                source = "radius"
             items.append({"c": [round(x, 3) for x in centre], "R": round(radius, 2),
                           "n": len(ids), "nodes": ids,
                           "gap": round(_gap_deg(centre, v, ids, pos), 1),
                           "s": [round(s_lo, 1), round(s_hi, 1)],
-                          "holes": len(side)})
+                          "holes": len(side), "grab": source})
 
         # layers the hole finder missed -> fit the ring from the nodes
         covered = [it["s"] for it in items if it]
@@ -413,14 +478,20 @@ def build_connections(PARAMS):
 
     base.RedrawAll()
 
+    grab_counts = {}
+    for p in plan:
+        for it in p["sides"]:
+            g = it.get("grab", "radius")
+            grab_counts[g] = grab_counts.get(g, 0) + 1
     result = {"stage": "build", "bolts": len(plan), "rbe2": built,
-              "cbar": len(bars), "sides": [], "warnings": []}
+              "cbar": len(bars), "sides": [], "warnings": [],
+              "grab": grab_counts}
     for p in plan:
         for si, it in enumerate(p["sides"]):
             result["sides"].append({
                 "bolt": p["file"], "side": si, "nodes": it["n"],
                 "gap_deg": it["gap"], "holes": it["holes"],
-                "fitted": bool(it.get("fitted"))})
+                "fitted": bool(it.get("fitted")), "grab": it.get("grab", "radius")})
             if it["gap"] > 70:
                 result["warnings"].append(
                     "%s side%d: angular gap %.1f deg — ring not closed"
