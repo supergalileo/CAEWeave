@@ -258,6 +258,56 @@ def _attach_washers(holes):
     return len(washers)
 
 
+def _mesh_adjacency():
+    """node id -> set of neighbour node ids through SHELL elements.
+
+    Built once; the first layer of elements around a hole is boundary nodes
+    plus their one-ring neighbours (no reliance on washer recognition).
+    """
+    adj = {}
+    try:
+        shells = base.CollectEntities(DECK, None, "SHELL")
+    except Exception:  # noqa: BLE001
+        return adj
+    for sh in shells or []:
+        try:
+            vals = sh.get_entity_values(DECK, ["G1", "G2", "G3", "G4"]) or {}
+        except Exception:  # noqa: BLE001
+            continue
+        ns = []
+        for k in ("G1", "G2", "G3", "G4"):
+            v = vals.get(k)
+            if v is None:
+                continue
+            nid = v._id if hasattr(v, "_id") else (v if isinstance(v, int) else None)
+            if nid is not None:
+                ns.append(int(nid))
+        for a in ns:
+            adj.setdefault(a, set()).update(b for b in ns if b != a)
+    return adj
+
+
+def _first_layer_nodes(centre, s_centre, d_hole, v, pos, adj, s_lo, s_hi):
+    """Boundary nodes of the hole + one ring of neighbours = first element layer."""
+    tol = max(0.8, 0.18 * d_hole)
+    boundary = set()
+    for nid, (x, y, z) in pos.items():
+        w = [x - centre[0], y - centre[1], z - centre[2]]
+        sw = sum(w[k] * v[k] for k in range(3))
+        if abs(sw) > max(1.5, 0.6 * d_hole):
+            continue
+        ww = [w[k] - sw * v[k] for k in range(3)]
+        rho = math.sqrt(sum(t * t for t in ww))
+        if abs(rho - d_hole / 2.0) <= tol:
+            boundary.add(nid)
+    if not boundary:
+        return set()
+    ring = set(boundary)
+    for nid in boundary:
+        ring.update(adj.get(nid, ()))
+    return ring
+
+
 def _plan(geo, holes, PARAMS):
     """Group holes per bolt into sides; return one entry per RBE2."""
     on_axis = PARAMS.get("on_axis_tol", 3.0)
@@ -266,6 +316,7 @@ def _plan(geo, holes, PARAMS):
     grow = PARAMS.get("grab_grow", 5.0)
     singles = tuple(PARAMS.get("single_side", ()))
     pos = _node_positions()
+    adj = _mesh_adjacency()
     plan = []
 
     for g in geo:
@@ -311,10 +362,21 @@ def _plan(geo, holes, PARAMS):
             s_hi = max(c["s"] for c in side) + 2.5
             centre = [sum(c["pos"][k] for c in side) / len(side) for k in range(3)]
             radius = max(c["D"] for c in side) / 2.0 + grow
+            ring = set()
+            if adj:
+                for c in side:
+                    sc = sum((c["pos"][k] - p0[k]) * v[k] for k in range(3))
+                    ring |= _first_layer_nodes(c["pos"], sc, c["D"], v, pos, adj,
+                                               s_lo, s_hi)
+            ring = {n for n in ring if n in pos and s_lo <= sum(
+                (pos[n][k] - p0[k]) * v[k] for k in range(3)) <= s_hi}
             wids = set()
             for c in side:
                 wids.update(int(x) for x in (c.get("washer") or ()) if int(x) in pos)
-            if wids:
+            if len(ring) >= 4:
+                ids = sorted(ring)
+                source = "ring"
+            elif wids:
                 ids = sorted(wids)
                 source = "washer"
             else:

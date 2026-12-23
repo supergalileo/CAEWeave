@@ -217,6 +217,21 @@ class TestPlan(unittest.TestCase):
         self.assertEqual(p["sides"][0]["n"], 12)
         self.assertEqual(p["sides"][0]["holes"], 2)
 
+    def test_first_element_layer_around_hole(self):
+        """Boundary ring of the hole + one ring of neighbours through SHELLs."""
+        ns = load()
+        base = ns["base"]
+        base.grids.clear()
+        base.grids.update({1: (4.0, 0.0, 5.0), 2: (0.0, 4.0, 5.0),
+                           3: (-4.0, 0.0, 5.0), 4: (0.0, -4.0, 5.0),
+                           5: (9.0, 0.0, 5.0), 6: (0.0, 9.0, 5.0)})
+        ns["_mesh_adjacency"] = lambda: {1: {5}, 2: {6}, 3: set(), 4: set(),
+                                         5: {1}, 6: {2}}
+        plan = ns["_plan"](GEO, [{"pos": [0.0, 0.0, 5.0], "D": 8.0}], {"grab_grow": 5.0})
+        side = plan[0]["sides"][0]
+        self.assertEqual(side["grab"], "ring")
+        self.assertEqual(side["nodes"], [1, 2, 3, 4, 5, 6])
+
     def test_washer_nodes_override_radius_grab(self):
         ns = load()
         holes = self._setup(ns)
