@@ -6,8 +6,21 @@
 > AI-Powered CAE Workflow Automation），**ANSA MCP** 转为其中「ANSA 连接器」的名字。
 > 本文件中 12-12 之前的条目保留当时的旧名，属历史记录，不回溯改写。
 
-**当前版本：2026-12-23**。版本号就是日期，以本文件最上面的一节为准；
+**当前版本：2026-12-24**。版本号就是日期，以本文件最上面的一节为准；
 README / USAGE 不再各自写版本号，改动到这里就同步。
+
+## 2026-12-24
+
+### 修：`doctor --json` 在 Windows cp1252 标准输出下崩溃（CI 两次红叉的真凶）
+
+- 根因：`ansa_doctor.py` 的推荐配置里，空 `ANSA_HOME` 的占位符 `<ANSA_HOME 目录>` 含中文；
+  Windows runner 把 stdout 重定向到文件时按 locale 代码页（cp1252）编码 → `UnicodeEncodeError`，
+  退出码 1，而 CI 那步等的是「无 ANSA」的 2 → `expected exit 2 (no ANSA), got 1`。
+- 修：占位符改 ASCII `<ANSA_HOME folder>`；`--json` 打印前把 stdout 切到 utf-8（`errors="replace"`），
+  中文路径/中文 ANSA 目录不再炸。
+- 回归：`tests/test_doctor.py` 新增 `PYTHONIOENCODING=cp1252` 子进程用例（跨平台可跑），
+  断言退出码仍为 2 且 JSON 解析出 `no_ansa`。
+- 说明：最近两次 Windows job 的 38 个离线套件、shadowing 检查都是绿的，与 `a86b69a` 的 RBE2 改动无关。
 
 ## 2026-12-23
 

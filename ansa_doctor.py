@@ -339,7 +339,7 @@ def diagnose(config_path="", roots=None, key="ansa", include_system=True):
         "python": python,
         "api_index": check_index(script),
         "snippet": config_snippet(python["executable"], script,
-                                  chosen["home"] if chosen else r"<ANSA_HOME 目录>"),
+                                  chosen["home"] if chosen else r"<ANSA_HOME folder>"),
     }
     if not any(item["usable"] for item in installations):
         result["status"] = "no_ansa"
@@ -350,6 +350,14 @@ def diagnose(config_path="", roots=None, key="ansa", include_system=True):
     else:
         result["status"] = "ok"
     return result
+
+
+def _force_utf8_stdout():
+    """Emit UTF-8 even when Windows redirected stdout in the locale code page."""
+    try:
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    except (AttributeError, ValueError, OSError):
+        pass
 
 
 def _print_report(result):
@@ -420,6 +428,10 @@ def main(argv=None):
         roots = list(INSTALL_ROOTS) + list(args.root or [])
     result = diagnose(config_path, roots, include_system=not args.local_only)
     if args.json:
+        # Windows runners redirect stdout to a file in the locale code page
+        # (cp1252): a non-ASCII path or placeholder would raise
+        # UnicodeEncodeError and turn "no ANSA" (exit 2) into a crash (exit 1).
+        _force_utf8_stdout()
         print(json.dumps(result, ensure_ascii=False, indent=1))
     else:
         _print_report(result)

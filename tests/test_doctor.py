@@ -10,6 +10,7 @@ import sys
 import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 import ansa_doctor as doc  # noqa: E402
 
@@ -133,6 +134,27 @@ def main():
             code = doc.main(["--root", empty, "--local-only",
                              "--config", os.path.join(empty, "none.json")])
         check("doctor exit code for no_ansa", code == 2, code)
+
+        # Windows CI redirects stdout to a file in the locale code page
+        # (cp1252). A non-ASCII placeholder in the JSON report raised
+        # UnicodeEncodeError there, so a bare runner got exit 1 instead of
+        # the documented exit 2 for "no ANSA". Reproduce the code page on any
+        # OS and assert the JSON path stays clean.
+        import subprocess
+        env = dict(os.environ, PYTHONIOENCODING="cp1252", PYTHONUTF8="0")
+        proc = subprocess.run(
+            [sys.executable, os.path.join(REPO, "ansa_doctor.py"),
+             "--local-only", "--root", empty,
+             "--config", os.path.join(empty, "none.json"), "--json"],
+            capture_output=True, env=env, timeout=60)
+        check("cp1252 stdout: exit code is still 2", proc.returncode == 2,
+              (proc.returncode, (proc.stderr or b"").decode("utf-8", "replace")[-200:]))
+        try:
+            payload = json.loads((proc.stdout or b"").decode("utf-8"))
+            check("cp1252 stdout: JSON still parses as no_ansa",
+                  payload.get("status") == "no_ansa", payload.get("status"))
+        except Exception as exc:  # noqa: BLE001
+            check("cp1252 stdout: JSON still parses as no_ansa", False, repr(exc))
     finally:
         import shutil
         shutil.rmtree(root, ignore_errors=True)
