@@ -69,6 +69,12 @@ CAEWeave，同日新增 `biw-overlay-topology`（叠层壳拓扑优化）与 `bi
 | 截图（1920×1080） | 0.9 ~ 1.2 s |
 | 抽中面 + 5mm 网格（17 件总成） | 278 s |
 
+## 案例展示
+
+[RS-A 后副车架 · 全流程自动建模案例（脱敏）](showcase/rear-subframe/index.html)：51 MB 装配 STEP → 拆分 → 22 件 / 25 实例抽中面 + 5 mm 壳网格 → 壁厚写入 PSHELL → 145 条焊缝 + 31 个螺母 → 体积门 22/22 → 两版 deck。
+页面与数据已脱敏（件号重编 `P01`–`P22` / `NUT-01`–`NUT-05`、项目代号写作 RS-A、绝对路径去除），原始 CAD 与 deck 不在仓库内；脱敏口径见 [showcase/rear-subframe/README.md](showcase/rear-subframe/README.md)。
+GitHub 网页不直接渲染 HTML，克隆后用浏览器打开 `showcase/rear-subframe/index.html`。
+
 ## 核心能力
 
 | # | 能力 | 现状 | 具体是什么 |

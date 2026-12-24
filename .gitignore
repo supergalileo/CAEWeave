@@ -72,3 +72,6 @@ _verify_tmp/
 # synthetic benchmark fixture is intentionally tracked (the *.nas rule above is for real decks)
 !benchmarks/fixtures/*.nas
 
+
+# 未脱敏的原始案例目录，只留本地；公开的是 showcase/rear-subframe/
+showcase/class5/
