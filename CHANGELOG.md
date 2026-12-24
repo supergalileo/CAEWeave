@@ -19,6 +19,8 @@ README / USAGE 不再各自写版本号，改动到这里就同步。
   - 「04 · 后副车架全流程建模（脱敏展示案例）」→ 在线页 + `showcase/rear-subframe/`；
   - 「工具与写操作安全」：22 个 MCP 工具分组表 + operation_id 幂等 / 三类失败 / evidence 四层。
 - 相对链接 32 条全部校验存在，页内锚点 4 条有效。原版详细手册仍在 git 历史。
+- 3 张 mermaid 图在阅读端报 `Unable to render rich display`（mermaid.ink 校验语法可通过），
+  统一改为 ```text 纯文本示意，去掉渲染器依赖。
 
 ### 修：`doctor --json` 在 Windows cp1252 标准输出下崩溃（CI 两次红叉的真凶）
 

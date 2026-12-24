@@ -71,14 +71,10 @@ CAEWeave 将 AI Agent 与 CAE 软件 API、工程脚本及质量检查流程结�
 
 从装配几何到独立零件的壳网格文件，支持批量执行、异常隔离及断点续跑。
 
-```mermaid
-flowchart TD
-    A["装配 STEP"] --> B["零件拆分与分类"]
-    B --> C["中面抽取"]
-    C --> D["网格与材料"]
-    D --> E{"导出回读检查"}
-    E -->|通过| F["交付 deck"]
-    E -->|失败| G["隔离与人工复核"]
+```text
+装配 STEP → 零件拆分与分类 → 中面抽取 → 网格与材料 → 导出回读检查
+  ├─ 通过 → 交付 deck
+  └─ 失败 → 隔离与人工复核
 ```
 
 **整车批量测试 · 2026-12-13**
@@ -113,19 +109,12 @@ flowchart TD
 
 面向 BIW 刚度与质量约束问题，先从料厚灵敏度结果筛选零件，再通过附加壳设计域定位局部加强区域。
 
-```mermaid
-flowchart TD
-    G0["G0 · 基线确认 · 载荷、约束、测点、初始刚度"]
-    G1["G1 · 料厚灵敏度 · 单位增重收益与候选件排序"]
-    G2["G2 · 叠层壳拓扑 · 局部附加材料候选布局"]
-    R["HTML 优化报告"]
-    G3["G3 · 实际加强板复算 · 待补齐工程验证"]
-    G0 --> G1
-    G1 --> G2
-    G2 --> R
-    G2 -.-> G3
-    classDef pending fill:#FFF3D6,stroke:#B7791F,color:#503508,stroke-dasharray:5 4
-    class G3 pending
+```text
+G0 基线确认（载荷 · 约束 · 测点 · 初始刚度）
+  → G1 料厚灵敏度（单位增重收益 · 候选件排序）
+    → G2 叠层壳拓扑（局部附加材料候选布局）
+      ├─ 输出 HTML 优化报告
+      └─ G3 实际加强板复算（待补齐工程验证）
 ```
 
 | 阶段 | 工程输出 | 对应 Skill |
@@ -163,25 +152,15 @@ G0–G2 工作流设有基线刚度一致性及优化收敛检查。根据 2026-
 
 ## 技术架构
 
-```mermaid
-flowchart TD
-    A["AI Agent · Codex · WorkBuddy · Claude Code · Cursor"]
-    B["MCP Server · 工具注册 · 调用管理 · 操作台账"]
-    C["ANSA IAP Connector"]
-    D["ANSA · Python API · 有限元数据库"]
-    S["可独立执行的工程 Skills"]
-    O["OptiStruct / 求解器输入文件"]
-    V["工程验证 · 快照 · 文件回读 · 阶段检查"]
-    R["交付文件 · HTML 报告"]
-    A -->|MCP stdio| B
-    A --> S
-    B --> C
-    C -->|本地 IAP| D
-    S --> D
-    S --> O
-    D --> V
-    O --> V
-    V --> R
+```text
+AI Agent（Codex · WorkBuddy · Claude Code · Cursor）
+  ├─ MCP stdio ─▶ MCP Server（工具注册 · 调用管理 · 操作台账）
+  │                 └─▶ ANSA IAP Connector ─ 本地 IAP ─▶ ANSA（Python API · 有限元数据库）
+  └─ 直接运行 ──▶ 工程 Skills
+                     ├─▶ ANSA（Python API · 有限元数据库）
+                     └─▶ OptiStruct / 求解器输入文件
+
+ANSA 模型 + 求解器输入文件 ─▶ 工程验证（快照 · 文件回读 · 阶段检查）─▶ 交付文件 · HTML 报告
 ```
 
 - **Connector**：通过 ANSA 官方 IAP 远程控制协议执行 Python API；现有连接器为 ANSA。
