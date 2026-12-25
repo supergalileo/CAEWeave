@@ -38,6 +38,10 @@ pre-processors and solvers; see [Architecture](#architecture) and
 | 5 | **Analysis assistance** | shipped (cases + DSA + topology + report) | VTD-DS-071 torsion / bending / modal case-control headers in two formats; OptiStruct SOL 200 native DSA thickness sensitivity → `.sens` ranking and a Markdown report; overlay-shell topology design domain (volume-fraction-constrained compliance minimisation); a G0→G1→G2 orchestration workflow with gates; and a single-file HTML stiffness report (no ANSA) |
 | 6 | **Extensible connector architecture** | layering in place, integrations pending | connectors and skills are independent; HyperMesh, other pre-processors and solvers are [Roadmap](#roadmap--planned), **no code yet** |
 
+## Subframe torsional stiffness showcase
+
+The rerun covers 25 sheet-metal instances, a 5 mm target mesh, seam welds, and 21 distinct fastener-hole interfaces. The final 66,214-shell model achieved **51,424 N·m/deg** under a 760 N·m linear static torsion load in OptiStruct. The [case overview](showcase/subframe-torsion/README.md) and [local HTML presentation](showcase/subframe-torsion/index.html) include native ANSA screenshots, displacement contours calculated from solver results, load definitions, and engineering verification.
+
 ## Architecture
 
 ```

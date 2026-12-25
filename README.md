@@ -142,13 +142,15 @@ G0–G2 工作流设有基线刚度一致性及优化收敛检查。根据 2026-
 连接流程通过几何与网格拓扑信息确定连接位置和参与零件，并对生成的连接及求解器卡片执行相应核查。具体适用条件及工程参数详见各 Skill。
 
 
-### 04 · 后副车架全流程建模（脱敏展示案例）
+### 04 · 副车架全流程建模与扭转刚度（脱敏展示案例）
 
-从 51 MB 装配 STEP 到两版可求解 deck：拆分 176 个文件 → 22 件 / 25 实例抽中面与 5 mm 壳网格 → 实测壁厚写入 PSHELL → 145 条焊缝 + 31 个焊接螺母 → 体积门 22/22 → RBE2 版 / 四边形焊缝版 deck。
+重新运行 25 个钣金实例的 5 mm 网格划分，完成焊缝及 21 个独立紧固件孔环接口。最终模型包含 66,214 个壳单元，在 OptiStruct 的 760 N·m 扭转工况中求得 **51,424 N·m/deg**。案例页包含 ANSA 原生几何、网格、连接截图，以及实际位移云图、边界条件和质量校验记录。
 
-[在线打开案例页 →](https://rsa-rear-subframe-case.app.workbuddy.host/?sharecode=LG7BM2NOSQ) ｜ [showcase/rear-subframe/](showcase/rear-subframe/index.html)
+[工程案例与数据 →](showcase/subframe-torsion/README.md) ｜ [完整 HTML 展示页（本地浏览器打开）](showcase/subframe-torsion/index.html)
 
-件号与项目代号已脱敏（`P01`–`P22`、`NUT-01`–`NUT-05`、`RS-A`），原始 CAD 与 deck 不入库；脱敏范围见 [showcase/rear-subframe/README.md](showcase/rear-subframe/README.md)。
+![副车架扭转位移云图](showcase/subframe-torsion/img/10-displacement.png)
+
+案例页面已隐去零件号、项目代号及本地路径，原始 CAD 和求解文件保留在本地工作目录。
 
 ## 技术架构
 

@@ -1,0 +1,128 @@
+{
+  "software": {
+    "preprocessor": "ANSA 24.1.2",
+    "solver": "Altair OptiStruct 2020"
+  },
+  "input": {
+    "cad": "STEP assembly",
+    "sheet_definitions": 22,
+    "sheet_instances": 25,
+    "weld_body_instances": 159,
+    "fastener_instances": 31
+  },
+  "mesh": {
+    "target_mm": 5,
+    "delivered_parts": 25,
+    "readback_passed": 25,
+    "before_welding_shells": 66033,
+    "final_shells": 66214,
+    "quads": 62883,
+    "tris": 3331,
+    "quad_fraction": 0.9496934183103272,
+    "shell_nodes": 68476,
+    "total_grids": 68501,
+    "properties": 25,
+    "thickness_mm": [
+      1.5,
+      3.5
+    ],
+    "part_edge_p50_range_mm": [
+      4.74,
+      5.101
+    ],
+    "mass_kg": 28.765885888099856
+  },
+  "welds": {
+    "extracted_centerlines": 163,
+    "first_pass_realized": 133,
+    "first_pass_unresolved": 27,
+    "chunk_candidates": 112,
+    "chunk_realized": 13,
+    "realized_lines_and_segments": 146,
+    "native_rbe2": 2337,
+    "retained_unused_connection_records": 126,
+    "retained_connections_without_fe": 3,
+    "final_rigid_domains_including_anchors": 2244,
+    "final_connected_components": 1
+  },
+  "fasteners": {
+    "axes_extracted": 31,
+    "axes_matched": 31,
+    "unique_interfaces": 21,
+    "new_interfaces": 17,
+    "reused_instance_interfaces": 14,
+    "max_axis_offset_mm": 0.579,
+    "max_angular_gap_deg": 60.0,
+    "instances_above_45_deg": 4
+  },
+  "model_assumptions": {
+    "material": {
+      "E_MPa": 210000,
+      "nu": 0.3,
+      "rho_t_per_mm3": 7.85e-09
+    },
+    "weld_representation": "Rigid RBE2, six DOFs",
+    "fastener_representation": "RBE2 ring and first adjacent element layer, shared coaxial interface; no mating structure or preload",
+    "fixed_supports": 4,
+    "load_points": 4,
+    "per_point_force_N": 500,
+    "linear_static": true
+  },
+  "result": {
+    "solver": "OptiStruct 2020",
+    "status": "ANALYSIS COMPLETED",
+    "torque_Nm": 760.0,
+    "left_mean_uz_mm": 0.099475005,
+    "right_mean_uz_mm": -0.096562045,
+    "lever_arm_mm": 760.0,
+    "theta_deg": 0.014779072821166491,
+    "K_Nm_per_deg": 51424.064905582774,
+    "max_displacement_mm": 0.11722809830286969,
+    "reaction_moment_Nm": -759.99997478,
+    "moment_relative_error": 3.3184210523311204e-08,
+    "reaction_force_N": [
+      -1.0000000003174137e-05,
+      -3.0000000050822706e-06,
+      -1.1368683772161603e-13
+    ],
+    "residual_energy_ratio": -4.345757e-11,
+    "quality_errors": 0,
+    "quality_warnings": 21
+  },
+  "load_points": [
+    {
+      "name": "LOAD_L1",
+      "uz_mm": 0.1135512,
+      "force_z_N": 500
+    },
+    {
+      "name": "LOAD_L2",
+      "uz_mm": 0.08539881,
+      "force_z_N": 500
+    },
+    {
+      "name": "LOAD_R1",
+      "uz_mm": -0.1091341,
+      "force_z_N": -500
+    },
+    {
+      "name": "LOAD_R2",
+      "uz_mm": -0.08398999,
+      "force_z_N": -500
+    }
+  ],
+  "validation": {
+    "initial_quality_errors": 2,
+    "local_sliver_repairs": 2,
+    "final_quality_errors": 0,
+    "recommended_range_warnings": 21,
+    "duplicate_rigid_dependent_nodes": 0,
+    "solver_completed": true
+  },
+  "visuals": {
+    "ansa_native_screenshots": 9,
+    "postprocessing_contours_from": "OptiStruct PCH node displacements and final deck, shaded by element mean",
+    "magnitude_deformation_scale": 100,
+    "signed_z_deformation_scale": 0
+  }
+}

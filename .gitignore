@@ -73,5 +73,5 @@ _verify_tmp/
 !benchmarks/fixtures/*.nas
 
 
-# 未脱敏的原始案例目录，只留本地；公开的是 showcase/rear-subframe/
+# 未脱敏的原始案例目录，只留本地；公开案例见 showcase/subframe-torsion/
 showcase/class5/
