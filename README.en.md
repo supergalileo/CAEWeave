@@ -42,6 +42,8 @@ pre-processors and solvers; see [Architecture](#architecture) and
 
 The rerun covers 25 sheet-metal instances, a 5 mm target mesh, seam welds, and 21 distinct fastener-hole interfaces. The final 66,214-shell model achieved **51,424 N·m/deg** under a 760 N·m linear static torsion load in OptiStruct. The [case overview](showcase/subframe-torsion/README.md) and [local HTML presentation](showcase/subframe-torsion/index.html) include native ANSA screenshots, displacement contours calculated from solver results, load definitions, and engineering verification.
 
+[Simple and detailed reproduction prompts (Chinese)](showcase/subframe-torsion/PROMPTS.md)
+
 ## Architecture
 
 ```

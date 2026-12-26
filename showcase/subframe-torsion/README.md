@@ -1,6 +1,6 @@
 # 副车架自动建模与扭转刚度分析
 
-[打开案例页面](index.html) · [结构化工程数据](data/summary.json)
+[打开案例页面](index.html) · [结构化工程数据](data/summary.json) · [复现提示词（简版和详细版）](PROMPTS.md)
 
 基于真实副车架 STEP 装配，使用 CAEWeave、ANSA 24.1.2 与 OptiStruct 2020 完成网格、焊缝、紧固件孔环及线性扭转工况。打开本地 `index.html` 可查看全流程截图、指标及位移结果。
 

@@ -148,6 +148,8 @@ G0–G2 工作流设有基线刚度一致性及优化收敛检查。根据 2026-
 
 [工程案例与数据 →](showcase/subframe-torsion/README.md) ｜ [完整 HTML 展示页（本地浏览器打开）](showcase/subframe-torsion/index.html)
 
+[复现提示词 · 简版与详细版](showcase/subframe-torsion/PROMPTS.md)
+
 [真实案例复盘、修复与验证记录](docs/class5-retrospective-2026-12-26.md)
 
 ![副车架扭转位移云图](showcase/subframe-torsion/img/10-displacement.png)

@@ -225,6 +225,8 @@ python tools\sync_skills.py --install-hook   :: 装 pre-push 钩子，推送前�
 
 ## 5. 常用技能的最短路径
 
+如果需要从装配 STEP 一次完成中面网格、焊缝、螺栓接口、扭转刚度及展示报告，可直接使用 [副车架案例复现提示词（简版与详细版）](showcase/subframe-torsion/PROMPTS.md)。
+
 下面五条是最常跑的前处理链路；焊点/胶粘/刚度工况/料厚灵敏度四条见各自目录的 `SKILL.md`（触发词、字段、坑表都写在那）。
 
 ### 5.1 抽中面 + 划网格
