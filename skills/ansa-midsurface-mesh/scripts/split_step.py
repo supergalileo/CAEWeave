@@ -999,18 +999,24 @@ def size_kind(bb, area=0.0, hw_area=4000.0):
 
 def safe_name(name, used):
     s = re.sub(r'[\\/:*?"<>|\s]+', "_", (name or "part").strip()) or "part"
-    if s in used:
-        used[s] += 1
-        s = "%s__%d" % (s, used[s])
-    else:
-        used[s] = 1
-    return s
+    key = s.casefold()
+    number = used.get(key, 0) + 1
+    candidate = s if number == 1 else "%s__%d" % (s, number)
+    while candidate.casefold() in used:
+        number += 1
+        candidate = "%s__%d" % (s, number)
+    used[key] = number
+    used[candidate.casefold()] = number if candidate == s else 1
+    return candidate
 
 
 # ------------------------------------------------------------------------- main
 
 def split(src, out_dir, dry_run=False, keep_local=False, min_solids=1,
-          hw_area=4000.0, verbose=True, split_solids=False, split_mixed=True):
+          hw_area=4000.0, verbose=True, split_solids=False, split_mixed=True,
+          separate_instances=False):
+    if keep_local and separate_instances:
+        raise ValueError("keep_local and separate_instances cannot be combined")
     t0 = time.time()
     ents, _ = read_step(src)
     idx = index_model(ents)
@@ -1148,6 +1154,37 @@ def split(src, out_dir, dry_run=False, keep_local=False, min_solids=1,
             p["class"], p["class_reason"] = rk, rwhy
         else:
             p["class"], p["class_reason"] = sk, swhy or "默认按钣金件"
+        mats = p.get("mats") or []
+        if not keep_local and p["n_instances"] > len(mats) and p["n_instances"] > 1:
+            p["instance_warning"] = ("装配实例 %d，但只找到 %d 个变换；缺的位置没导出"
+                                     % (p["n_instances"], len(mats)))
+            if verbose:
+                print("  !! %s: %s" % (p["name"], p["instance_warning"]))
+
+    if separate_instances and not keep_local:
+        # Meshing and bolt-axis extraction operate on one physical part per
+        # input file. Keep the existing grouped export for CAD inspection,
+        # but expose one independently baked file for each placement.
+        expanded = []
+        for p in geo_parts:
+            mats = p.get("mats") or []
+            if len(mats) <= 1:
+                expanded.append(p)
+                continue
+            geo_table = {i: ents[i] for i in p["geo_ids"]}
+            for pos, matrix in enumerate(mats, 1):
+                item = dict(p)
+                item.update({"source_name": p["name"],
+                             "source_assembly_instances": p["n_instances"],
+                             "instance_index": pos, "n_instances": 1,
+                             "mat": matrix, "mats": [matrix]})
+                item["bbox"] = bbox_of_part(bake(geo_table, p["geo_ids"], matrix),
+                                            p["geo_ids"], p["profile"])
+                if pos > 1:
+                    item["name"] = "%s__i%02d" % (p["name"], pos)
+                    item["file"] = safe_name("%s__i%02d" % (p["file"], pos), used)
+                expanded.append(item)
+        geo_parts = expanded
 
     if verbose:
         print("\n%-22s %-11s %5s %5s %4s %4s | %8s %8s %8s"
@@ -1164,6 +1201,19 @@ def split(src, out_dir, dry_run=False, keep_local=False, min_solids=1,
     if dry_run:
         return {"parts": geo_parts, "entities": len(ents), "seconds": time.time() - t0}
 
+    if separate_instances and os.path.isdir(out_dir):
+        expected_steps = {os.path.normcase(os.path.join(CLASS_DIR.get(p["class"], "10_unknown"),
+                                                       p["file"] + ".stp")) for p in geo_parts}
+        unexpected = []
+        for folder in set(CLASS_DIR.values()) | {"10_unknown"}:
+            sub = os.path.join(out_dir, folder)
+            if os.path.isdir(sub):
+                unexpected.extend(os.path.join(folder, name) for name in os.listdir(sub)
+                                  if name.lower().endswith((".stp", ".step")) and
+                                  os.path.normcase(os.path.join(folder, name)) not in expected_steps)
+        if unexpected:
+            raise ValueError("separate instance export found stale STEP files; use a fresh output directory: "
+                             + ", ".join(sorted(unexpected)[:5]))
     os.makedirs(out_dir, exist_ok=True)
     ident = [[1.0, 0, 0, 0], [0, 1.0, 0, 0], [0, 0, 1.0, 0], [0, 0, 0, 1.0]]
     for p in geo_parts:
@@ -1187,11 +1237,6 @@ def split(src, out_dir, dry_run=False, keep_local=False, min_solids=1,
                                              p["geo"], p["shell"], mats[1:],
                                              srr=srr_id, first_m=first)
             p["copied_instances"] = len(mats)
-        elif p["n_instances"] > 1 and not keep_local:
-            p["instance_warning"] = ("装配实例 %d，但只找到 %d 个变换；"
-                                     "缺的位置没导出" % (p["n_instances"], len(mats)))
-            if verbose:
-                print("  !! %s: %s" % (p["name"], p["instance_warning"]))
         write_step(path, table, ids, p["name"])
         p["step"] = os.path.relpath(path, out_dir).replace("\\", "/")
         p["bytes"] = os.path.getsize(path)
@@ -1203,7 +1248,8 @@ def split(src, out_dir, dry_run=False, keep_local=False, min_solids=1,
                     "导出实例",
                     "实体名称", "圆柱面", "平面", "样条面", "主半径", "回转体实体",
                     "圆管直径", "dx", "dy", "dz",
-                    "cx", "cy", "cz", "entities", "step", "字节"])
+                    "cx", "cy", "cz", "entities", "step", "字节",
+                    "源零件名称", "源装配实例数", "实例序号"])
         for p in geo_parts:
             bb = p["bbox"] or {}
             pr = p.get("profile") or {}
@@ -1223,7 +1269,10 @@ def split(src, out_dir, dry_run=False, keep_local=False, min_solids=1,
                         round(bb.get("dx", 0), 1), round(bb.get("dy", 0), 1),
                         round(bb.get("dz", 0), 1), round(bb.get("cx", 0), 1),
                         round(bb.get("cy", 0), 1), round(bb.get("cz", 0), 1),
-                        p["n_entities"], p["step"], p["bytes"]])
+                        p["n_entities"], p["step"], p["bytes"],
+                        p.get("source_name", p["name"]),
+                        p.get("source_assembly_instances", p["n_instances"]),
+                        p.get("instance_index", "")])
 
     meta = {"src": os.path.abspath(src), "out": os.path.abspath(out_dir),
             "generated": time.strftime("%Y-%m-%dT%H:%M:%S"),
@@ -1258,9 +1307,14 @@ def main():
                     help="one file per solid body, always")
     ap.add_argument("--no-split-mixed", action="store_true",
                     help="keep a mixed part (panel + welded tubes) as one file")
+    ap.add_argument("--separate-instances", action="store_true",
+                    help="one STEP per assembly placement (required for per-part meshing and bolt-axis extraction)")
     a = ap.parse_args()
+    if a.keep_local and a.separate_instances:
+        ap.error("--keep-local and --separate-instances cannot be combined")
     split(a.src, a.out, a.dry_run, a.keep_local, a.min_solids, a.hardware_area,
-          split_solids=a.split_solids, split_mixed=not a.no_split_mixed)
+          split_solids=a.split_solids, split_mixed=not a.no_split_mixed,
+          separate_instances=a.separate_instances)
 
 
 if __name__ == "__main__":

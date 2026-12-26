@@ -72,6 +72,7 @@ class FakeBase:
         self.inputs = []
         self.created = []
         self.cbars = []
+        self.props = []
         self.deleted = 0
 
     def CollectEntities(self, deck, container, name):
@@ -83,6 +84,8 @@ class FakeBase:
             return []
         if name == "CBAR":
             return list(self.cbars)
+        if name == "__PROPERTIES__":
+            return list(self.props)
         return []
 
     def DeleteEntity(self, ent):
@@ -181,6 +184,43 @@ class TestGeometryHelpers(unittest.TestCase):
 
 
 class TestPlan(unittest.TestCase):
+    def test_coaxial_ring_reused_and_overlap_rejected(self):
+        ns = load()
+        def joint(name, ids):
+            return {"file": name, "sides": [{"nodes": ids, "c": [0, 0, 0]}]}
+        a = joint("nut.stp", [1, 2, 3, 4])
+        b = joint("bolt.stp", [4, 3, 2, 1])
+        c = joint("other.stp", [4, 5, 6, 7])
+        d = joint("incomplete.stp", [8, 9])
+        accepted, shared, rejected = ns["classify_plan"]([a,b,c,d])
+        self.assertEqual([p["file"] for p in accepted], ["nut.stp"])
+        self.assertEqual(shared, [{"file": "bolt.stp", "with": "nut.stp"}])
+        self.assertEqual([p["file"] for p in rejected], ["other.stp", "incomplete.stp"])
+
+    def test_explicit_single_side_does_not_fit_second_layer(self):
+        ns = load()
+        base = ns["base"]
+        base.grids.update(ring_nodes(5.0, n=8))
+        base.grids.update(ring_nodes(25.0, n=8, start_id=11))
+        plan = ns["_plan"](GEO, [{"pos": [0.0, 0.0, 5.0], "D": 8.0}],
+                           {"single_side": "BOLT_A", "grab_grow": 5.0})
+        self.assertEqual(len(plan[0]["sides"]), 1)
+        self.assertEqual(plan[0]["sides"][0]["nodes"], list(range(1, 9)))
+
+    def test_existing_full_rigid_support_reused_without_new_spider(self):
+        ns = load()
+        p = {"file": "nut.stp", "sides": [{"nodes": [1, 2, 3, 4], "c": [0, 0, 0]}]}
+        existing = [{"nodes": [1, 2, 3, 4, 5, 90], "slaves": [1, 2, 3, 4, 5],
+                     "master": 90, "centre": [0, 0, 0], "label": "RBE2 10"}]
+        accepted, shared, rejected = ns["classify_plan"]([p], existing)
+        self.assertEqual(accepted, [])
+        self.assertEqual(shared, [{"file": "nut.stp", "with": "RBE2 10", "grid": 90}])
+        self.assertEqual(rejected, [])
+        existing[0].pop("master")  # unknown CM / coupling cannot justify reuse
+        accepted, shared, rejected = ns["classify_plan"]([p], existing)
+        self.assertEqual(shared, [])
+        self.assertEqual(len(rejected), 1)
+
     def _setup(self, ns):
         base = ns["base"]
         base.grids.update(ring_nodes(5.0))
@@ -251,6 +291,27 @@ class TestPlan(unittest.TestCase):
 
 
 class TestBuildAndPatch(unittest.TestCase):
+    def test_allocates_ids_above_existing_grids_bars_and_properties(self):
+        ns = load()
+        base = ns["base"]
+        base.grids.update(ring_nodes(5.0))
+        base.grids.update(ring_nodes(15.0, start_id=7))
+        base.grids[900005] = (100, 100, 100)
+        base.cbars.append(FakeCbar(15000, 22000))
+        base.props.append(FakePid(22000))
+        base.holes = [([0.,0.,5.],8.), ([0.,0.,15.],8.)]
+        with tempfile.TemporaryDirectory() as td:
+            work = Path(td)
+            import json
+            (work / "bolt_geo.json").write_text(json.dumps(GEO), encoding="utf-8")
+            result = ns["build_connections"]({"work_dir": td})
+            self.assertEqual(result["cbar"], 1)
+            plan = json.loads((work / "plan.json").read_text())
+            self.assertEqual(plan[0]["gids"], [900006, 900007])
+            self.assertEqual(plan[0]["bar_eid"], 15001)
+            self.assertEqual(plan[0]["bar_pid"], 22001)
+            self.assertEqual(base.cbars[1].pid_obj.dims, {"DIM1": 8.0})
+
     def test_build_creates_two_rbe2_one_cbar_and_writes_dim1(self):
         ns = load()
         base = ns["base"]
@@ -265,7 +326,8 @@ class TestBuildAndPatch(unittest.TestCase):
             self.assertEqual(result["bolts"], 1)
             self.assertEqual(result["rbe2"], 2)
             self.assertEqual(result["cbar"], 1)
-            self.assertEqual(result["warnings"], [])
+            self.assertEqual(len(result["warnings"]), 2)
+            self.assertTrue(all("angular gap" in w for w in result["warnings"]))
             self.assertEqual(len(result["sides"]), 2)
             self.assertEqual(base.deleted, 2)
 

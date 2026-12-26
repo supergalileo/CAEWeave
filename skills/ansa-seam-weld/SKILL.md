@@ -184,7 +184,10 @@ RESULT
 
 Cuts each failing line into ~20 mm pieces and re-runs the same chain on the
 pieces. On the reference model 22 seams produced 97 pieces, 13 of which welded.
-Keep the original connection until its pieces exist. `fe_type` defaults to
+Keep the original connection until all eligible pieces have verified FE
+representations. Even when `delete_originals=True`, partially realized lines
+are retained with the per-original chunk audit in `original_results`.
+`fe_type` defaults to
 `RBE2`; pass the same representation the main pass used, or the chunk pass puts
 rigid spiders back into a quad-welded deck.
 
@@ -213,6 +216,34 @@ for floating grids, and - when `nas` is given - exports the deck and reads it ba
 to prove the welds are in it. The read-back raises `MCP_VERIFY_FAILED:` when the
 deck carries fewer RBE2 than the model has two-node RBE2, or when the file is
 empty; a GRID count mismatch is only printed. Without `nas` no deck is written.
+
+### 5b. Offline solver preflight for rigid seam assemblies
+
+Run the preflight on the exported deck before applying a stiffness load case:
+
+```bash
+python scripts/seam_solver_prep.py <case>/seam_welded.nas --report <case>/rigid_audit.json
+```
+
+The audit checks duplicate dependent RBE2 DOFs, nodes appearing as both master
+and dependent, missing node references and triangle angles under 3°. It does
+not claim solver acceptance. `seam_final` also records `n_conn_realized` and
+`conn_unused` so that positioned connections are distinguishable from FE.
+
+If the engineering choice is a full six-DOF rigid seam, a new shell-only deck
+can be prepared explicitly. The source deck is preserved:
+
+```bash
+python scripts/seam_solver_prep.py <case>/seam_welded.nas --rigid-6dof --repair-slivers --out <case>/seam_prepared.nas --report <case>/prep.json
+```
+
+The optional sliver repair collapses only a short free edge onto a welded node,
+with a non-rigid endpoint, exactly two same-property shells, and at most 1%
+local area change. Other defects remain flagged for remeshing. This rewrite
+accepts a bare shell/weld assembly, before applying other RBE2s, loads or SPCs;
+promoting CM=123 to CM=123456 is a joint stiffness assumption. The prepared file
+is published only after reading it back and repeating the audit. Run the actual
+solver quality checks on the completed analysis deck.
 
 ### 6. Optional: make the weld elastic (RBE2 → CBAR)
 

@@ -65,6 +65,40 @@ class TestMparRewrite(unittest.TestCase):
             self.assertEqual(self.fn(str(Path(td) / "missing.ansa_mpar"), 2.5),
                              str(Path(td) / "missing.ansa_mpar"))
 
+    def test_same_target_different_presets_never_share_an_output(self):
+        with tempfile.TemporaryDirectory() as td:
+            a, b = Path(td) / "a.ansa_mpar", Path(td) / "b.ansa_mpar"
+            a.write_text("target_element_length = average\nsource = first\n")
+            b.write_text("target_element_length = average\nsource = second\n")
+            x, y = self.fn(str(a), 5, td), self.fn(str(b), 5, td)
+            self.assertNotEqual(x, y)
+            self.assertIn("source = first", Path(x).read_text())
+            self.assertIn("source = second", Path(y).read_text())
+
+    def test_run_isolates_both_presets_and_cleans_up(self):
+        ns = self.ns
+        seen = []
+        with tempfile.TemporaryDirectory() as td:
+            a, q = Path(td) / "input.ansa_mpar", Path(td) / "input.ansa_qual"
+            a.write_text("target_element_length = average\n")
+            q.write_text("criterion = original\n")
+            def fake_run(params):
+                mpar, qual = Path(params["mpar"]), Path(params["qual"])
+                self.assertNotEqual(mpar, a)
+                self.assertNotEqual(qual, q)
+                self.assertIn("= 5", mpar.read_text())
+                # Simulate the ANSA criteria writeback observed on class5.
+                qual.write_text("criterion = rewritten\n")
+                seen.extend([mpar, qual])
+                return {"ok": True}
+            ns["_run"] = fake_run
+            original = {"mpar": str(a), "qual": str(q), "target_length": 5}
+            self.assertTrue(ns["run"](original)["ok"])
+            self.assertEqual(original["qual"], str(q))
+            self.assertEqual(q.read_text(), "criterion = original\n")
+            self.assertIn("average", a.read_text())
+            self.assertTrue(all(not p.exists() for p in seen))
+
 
 class TestPlumbing(unittest.TestCase):
     def test_process_part_applies_the_rewrite(self):

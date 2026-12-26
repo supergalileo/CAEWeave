@@ -112,6 +112,17 @@ class TestSeamFinal(unittest.TestCase):
 
 
 class TestSeamChunks(unittest.TestCase):
+    def test_only_complete_verified_replacements_can_remove_original(self):
+        cx = Connections(fe_map={101: E(1001), 102: E(1002), 201: E(2001)})
+        ns = load("seam_chunks", connections=cx)
+        rows = [(E(1), [E(101), E(102)], 2),
+                (E(2), [E(201), E(202)], 2),
+                (E(3), [E(201)], 2), (E(4), [], 0)]
+        eligible, results = ns["replacement_results"](rows)
+        self.assertEqual([e._id for e in eligible], [1])
+        self.assertEqual([r["complete"] for r in results], [True, False, False, False])
+        self.assertEqual(results[1]["realized"], [201])
+
     def test_default_is_rbe2(self):
         cx = Connections()
         base = Base(rbe2=[E(1)])

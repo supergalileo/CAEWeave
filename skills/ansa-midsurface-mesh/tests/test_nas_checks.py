@@ -103,6 +103,22 @@ class TestParse(DeckCase):
         deck = nas_checks.read_deck(path)
         self.assertEqual(deck["pshells"][1]["mids"], [1, 7])
 
+    def test_large_field_continuation_keeps_first_data_field(self):
+        line1 = "GRID*   " + "".join("%16s" % x for x in (1, 0, 4.0, 5.0)) + "*NEXT"
+        line2 = "*NEXT   " + "".join("%16s" % x for x in (6.0, 0, "", ""))
+        path = self.write(line1 + "\n" + line2 + "\n")
+        self.assertEqual(nas_checks.read_deck(path)["nodes"][1], (4.0, 5.0, 6.0))
+
+    def test_free_field_named_continuation(self):
+        path = self.write("RBE2,1,2,123456,3,4,5,6,7,+NEXT\n+NEXT,8,9\n")
+        self.assertEqual(nas_checks.read_cards(path),
+                         [["RBE2", ["1", "2", "123456", "3", "4", "5", "6", "7", "8", "9"]]])
+
+    def test_legacy_extended_small_field_data_is_preserved(self):
+        data = [1, 2, 123456, 3, 4, 5, 6, 7, 8, 9]
+        path = self.write(line("RBE2", *data) + "\n")
+        self.assertEqual(nas_checks.read_cards(path), [["RBE2", list(map(str, data))]])
+
     def test_bad_card_is_reported_not_fatal(self):
         text = deck_text(SQUARE, [quad(1, 1, 1, 2, 3, 4)],
                          [line("PSHELL", 1, 1, "abc")], [mat1(1)])

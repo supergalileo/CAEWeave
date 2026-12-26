@@ -118,11 +118,15 @@ def _bolt_files(bolts):
     geometry problem. A path that does not exist is reported too, instead of
     being handed to base.Open.
     """
+    # A directory string is a single path, not an iterable of characters.
+    if isinstance(bolts, (str, os.PathLike)):
+        bolts = [bolts]
     files, missing = [], []
     for b in bolts:
+        b = os.fspath(b)
         if os.path.isdir(b):
             files += [os.path.join(b, f) for f in sorted(os.listdir(b))
-                      if f.lower().endswith(BOLT_EXT)]
+                      if f.lower().endswith(BOLT_EXT) and os.path.isfile(os.path.join(b, f))]
         elif os.path.isfile(b):
             files.append(b)
         else:
@@ -139,7 +143,10 @@ def extract_axes(PARAMS):
     os.makedirs(work, exist_ok=True)
     out = []
     skipped = []
-    for f in _bolt_files(PARAMS["bolts"]):
+    files = _bolt_files(PARAMS["bolts"])
+    if not files:
+        raise RuntimeError("MCP_PRECONDITION: no bolt CAD files found")
+    for f in files:
         base.Open(f)                                    # replaces the model
         faces = base.CollectEntities(DECK, None, "FACE")
         if not faces:
@@ -170,11 +177,15 @@ def extract_axes(PARAMS):
     path = os.path.join(work, "bolt_geo.json")
     with open(path, "w") as fh:
         json.dump(out, fh, indent=1)
+    skipped_path = os.path.join(work, "bolt_skipped.json")
     if skipped:
         print("WARNING: %d file(s) produced no axis: %s"
               % (len(skipped), [s["file"] for s in skipped[:5]]))
-        with open(os.path.join(work, "bolt_skipped.json"), "w") as fh:
+    if skipped or os.path.isfile(skipped_path):
+        with open(skipped_path, "w") as fh:
             json.dump(skipped, fh, indent=1)
+    if not out:
+        raise RuntimeError("MCP_VERIFY_FAILED: no usable bolt axis; see bolt_skipped.json")
     return {"stage": "extract", "bolts": len(out), "skipped": len(skipped), "path": path}
 
 
@@ -314,9 +325,12 @@ def _plan(geo, holes, PARAMS):
     layer_gap = PARAMS.get("layer_gap", 3.0)
     merge_gap = PARAMS.get("merge_gap", 4.0)
     grow = PARAMS.get("grab_grow", 5.0)
-    singles = tuple(PARAMS.get("single_side", ()))
+    singles = PARAMS.get("single_side", ())
+    singles = (singles,) if isinstance(singles, str) else tuple(singles)
     pos = _node_positions()
     adj = _mesh_adjacency()
+    if adj:
+        pos = {nid: point for nid, point in pos.items() if nid in adj}
     plan = []
 
     for g in geo:
@@ -344,7 +358,8 @@ def _plan(geo, holes, PARAMS):
         if cur:
             clusters.append(cur)
 
-        single = g["file"].startswith(singles) or len(clusters) <= 1
+        explicit_single = g["file"].startswith(singles)
+        single = explicit_single or len(clusters) <= 1
         if single:
             sides = [sum(clusters, [])] if clusters else [[]]
         else:
@@ -390,7 +405,8 @@ def _plan(geo, holes, PARAMS):
 
         # layers the hole finder missed -> fit the ring from the nodes
         covered = [it["s"] for it in items if it]
-        for lay in _scan_layers(pos, p0, v, L, d):
+        for lay in ([] if explicit_single and any(it and it["nodes"] for it in items)
+                    else _scan_layers(pos, p0, v, L, d)):
             s_lo, s_hi = lay[0][0], lay[-1][0]
             if len(lay) < 8:
                 continue
@@ -413,7 +429,7 @@ def _plan(geo, holes, PARAMS):
             covered.append([s_lo - 2, s_hi + 2])
 
         # merge neighbours that belong to the same stack
-        items = [it for it in items if it]
+        items = [it for it in items if it and it["nodes"]]
         items.sort(key=lambda x: x["s"][0])
         merged = []
         for it in items:
@@ -434,6 +450,10 @@ def _plan(geo, holes, PARAMS):
             it["n"] = len(it["nodes"])
             it["gap"] = round(_gap_deg(c, v, it["nodes"], pos), 1)
 
+        # A declared single-side joint may not turn into a through-bolt just
+        # because the fallback found two disjoint ring candidates.
+        if explicit_single and len(merged) > 1:
+            merged = []
         plan.append({"file": g["file"], "d": d, "p0": p0, "p1": p1,
                      "v": v, "L": round(L, 1), "sides": merged})
 
@@ -463,19 +483,99 @@ def _scan_layers(pos, p0, v, L, d):
     return layers
 
 
+def classify_plan(plan, existing=(), centre_tol=3.0):
+    """Accept unique, non-overlapping rigid interfaces before creating GRIDs.
+
+    Coaxial nuts and bolts may describe the same physical ring. Reuse an
+    identical whole joint, and report ambiguous partial overlaps instead of
+    assigning a node to two rigid spiders with CM=123456.
+    """
+    accepted, shared, rejected = [], [], []
+    occupied = [(set(e["nodes"]), e["label"]) for e in existing]
+    for p in plan:
+        sides = p["sides"]
+        rings = [set(it["nodes"]) for it in sides]
+        if not 1 <= len(sides) <= 2 or any(len(ring) < 4 for ring in rings):
+            rejected.append({"file": p["file"], "why": "missing or incomplete hole side"})
+            continue
+        duplicate = next((q for q in accepted if len(q["sides"]) == len(sides)
+                          and any(all(set(a["nodes"]) == set(b["nodes"])
+                                      and math.dist(a["c"], b["c"]) <= centre_tol
+                                      for a, b in zip(sides, order))
+                                  for order in (q["sides"], list(reversed(q["sides"]))))), None)
+        if duplicate:
+            shared.append({"file": p["file"], "with": duplicate["file"]})
+            continue
+        if len(sides) == 1:
+            reused = next((e for e in existing if e.get("master") is not None
+                           and e.get("centre") is not None
+                           and rings[0] <= set(e.get("slaves", ()))
+                           and math.dist(sides[0]["c"], e["centre"]) <= centre_tol), None)
+            if reused:
+                shared.append({"file": p["file"], "with": reused["label"],
+                               "grid": reused["master"]})
+                continue
+        if len(rings) == 2 and rings[0] & rings[1]:
+            rejected.append({"file": p["file"], "why": "overlapping sides"})
+            continue
+        conflicts = sorted({label for ring in rings for nodes, label in occupied
+                            if ring & nodes})
+        if conflicts:
+            rejected.append({"file": p["file"], "why": "overlapping rigid interfaces",
+                             "with": conflicts})
+            continue
+        accepted.append(p)
+        occupied.extend((ring, p["file"]) for ring in rings)
+    return accepted, shared, rejected
+
+
+def _existing_rigid_nodes():
+    occupied = []
+    for kind in ("RBE2", "RBE3"):
+        for element in base.CollectEntities(DECK, None, kind):
+            nodes = {g._id for g in base.CollectEntities(DECK, element, "GRID") or []}
+            if nodes:
+                item = {"nodes": nodes, "label": "%s %s" % (kind, element._id)}
+                if kind == "RBE2":
+                    try:
+                        fields = element.get_entity_values(DECK, ["GN", "CM"])
+                        gn = fields.get("GN")
+                        if set(str(fields.get("CM", ""))) == set("123456") and hasattr(gn, "position"):
+                            item.update({"master": gn._id, "centre": gn.position,
+                                         "slaves": nodes - {gn._id}})
+                    except Exception:
+                        pass  # occupied remains a conflict unless reuse can be proved
+                occupied.append(item)
+    return occupied
+
+
 def build_connections(PARAMS):
     """Build 2 RBE2 + 1 CBAR per bolt on the model that is currently open."""
     work = PARAMS["work_dir"]
     geo_path = os.path.join(work, "bolt_geo.json")
-    geo = json.load(open(geo_path))
+    with open(geo_path, encoding="utf-8") as fh:
+        geo = json.load(fh)
+    if not geo:
+        raise RuntimeError("MCP_PRECONDITION: bolt_geo.json contains no extracted axes")
 
     holes = _scan_holes()
-    plan = _plan(geo, holes, PARAMS)
-    json.dump(plan, open(os.path.join(work, "plan.json"), "w"), indent=1)
+    proposals = _plan(geo, holes, PARAMS)
+    plan, shared, rejected = classify_plan(proposals, _existing_rigid_nodes(),
+                                           PARAMS.get("on_axis_tol", 3.0))
+    with open(os.path.join(work, "plan_diagnostics.json"), "w", encoding="utf-8") as fh:
+        json.dump({"shared": shared, "rejected": rejected}, fh, indent=1)
+    with open(os.path.join(work, "plan.json"), "w", encoding="utf-8") as fh:
+        json.dump(plan, fh, indent=1)
+    if not plan:
+        if shared and not rejected:
+            return {"stage": "build", "status": "complete", "bolts": len(proposals), "rbe2": 0, "cbar": 0,
+                    "sides": [], "warnings": [], "grab": {}, "shared": shared,
+                    "rejected": rejected}
+        raise RuntimeError("MCP_VERIFY_FAILED: no acceptable bolt interface; see plan_diagnostics.json")
 
     # centre nodes -> nas -> import  (there is no API to create a GRID)
     lines = ["BEGIN BULK"]
-    nid0 = 900001
+    nid0 = max([900000] + [g._id for g in base.CollectEntities(DECK, None, "GRID")]) + 1
     nid = nid0
     for p in plan:
         ids = []
@@ -485,8 +585,8 @@ def build_connections(PARAMS):
             nid += 1
         p["gids"] = ids
     centers = os.path.join(work, "bolt_centers.nas")
-    open(centers, "w").write("\n".join(lines + ["ENDDATA"]) + "\n")
-    json.dump(plan, open(os.path.join(work, "plan.json"), "w"), indent=1)
+    with open(centers, "w", encoding="ascii") as fh:
+        fh.write("\n".join(lines + ["ENDDATA"]) + "\n")
     base.InputNastran(centers)
 
     gs = {n._id: n for n in base.CollectEntities(DECK, None, "GRID")}
@@ -498,20 +598,26 @@ def build_connections(PARAMS):
         for si, it in enumerate(p["sides"]):
             gn = gs.get(p["gids"][si])
             if gn is None:
-                continue
+                raise RuntimeError("MCP_VERIFY_FAILED: imported bolt centre GRID is missing")
             nodes = [gs[i] for i in it["nodes"] if i in gs]
-            if len(nodes) < 4:
-                continue
+            if len(nodes) != len(it["nodes"]) or len(nodes) < 4:
+                raise RuntimeError("MCP_VERIFY_FAILED: bolt ring nodes are missing after import")
             s = base.CreateEntity(DECK, "SET", {"Name": "BOLT_%s_%d" % (tag, si)})
+            if s is None:
+                raise RuntimeError("MCP_VERIFY_FAILED: bolt node set creation failed")
             base.AddToSet(s, nodes)
-            base.CreateEntity(DECK, "RBE2", {"GN": gn, "GM NSET": s, "CM": "123456"})
+            rigid = base.CreateEntity(DECK, "RBE2", {"GN": gn, "GM NSET": s, "CM": "123456"})
+            if rigid is None:
+                raise RuntimeError("MCP_VERIFY_FAILED: bolt RBE2 creation failed")
             base.RemoveFromSet(s, [gn])          # Nastran forbids GN inside GM
             built += 1
 
     # CBAR + PBARL(ROD) — both only via nas import
     lines = ["BEGIN BULK"]
-    pid = 10001
-    eid = 10001
+    pid = max([10000] + [e._id for e in base.CollectEntities(DECK, None, "__PROPERTIES__")]) + 1
+    eid = max([10000] + [getattr(e, "_id", getattr(e, "eid", 0))
+                         for kind in ("SHELL", "SOLID", "RBE2", "RBE3", "CBAR", "CBEAM", "CROD", "CBUSH")
+                         for e in base.CollectEntities(DECK, None, kind)]) + 1
     bars = []
     dmap = {}
     for p in plan:
@@ -525,18 +631,28 @@ def build_connections(PARAMS):
         lines.append("CBAR,%d,%d,%d,%d,%.4f,%.4f,%.4f" % (eid, pid, a, b, ref[0], ref[1], ref[2]))
         dmap[pid] = d
         bars.append((pid, eid, a, b))
+        p["bar_pid"] = pid
+        p["bar_eid"] = eid
         pid += 1
         eid += 1
     barfile = os.path.join(work, "bars.nas")
-    open(barfile, "w").write("\n".join(lines + ["ENDDATA"]) + "\n")
+    with open(barfile, "w", encoding="ascii") as fh:
+        fh.write("\n".join(lines + ["ENDDATA"]) + "\n")
     if bars:
         base.InputNastran(barfile)
         # ANSA does not read DIM1 from PBARL -> write it through the entity
-        for c in base.CollectEntities(DECK, None, "CBAR"):
+        actual = {getattr(c, "_id", getattr(c, "eid", 0)): c
+                  for c in base.CollectEntities(DECK, None, "CBAR")}
+        for pid, eid, _, _ in bars:
+            c = actual.get(eid)
+            if c is None:
+                raise RuntimeError("MCP_VERIFY_FAILED: imported CBAR %d is missing or renumbered" % eid)
             pe = c.get_entity_values(DECK, ["PID"])["PID"]
-            d = dmap.get(pe._id)
-            if d is not None:
-                pe.set_entity_values(DECK, {"DIM1": d})
+            if pe._id != pid:
+                raise RuntimeError("MCP_VERIFY_FAILED: imported CBAR property ID differs from the plan")
+            pe.set_entity_values(DECK, {"DIM1": dmap[pid]})
+    with open(os.path.join(work, "plan.json"), "w", encoding="utf-8") as fh:
+        json.dump(plan, fh, indent=1)
 
     base.RedrawAll()
 
@@ -545,18 +661,18 @@ def build_connections(PARAMS):
         for it in p["sides"]:
             g = it.get("grab", "radius")
             grab_counts[g] = grab_counts.get(g, 0) + 1
-    result = {"stage": "build", "bolts": len(plan), "rbe2": built,
+    result = {"stage": "build", "status": "partial" if rejected else "complete", "bolts": len(proposals), "rbe2": built,
               "cbar": len(bars), "sides": [], "warnings": [],
-              "grab": grab_counts}
+              "grab": grab_counts, "shared": shared, "rejected": rejected}
     for p in plan:
         for si, it in enumerate(p["sides"]):
             result["sides"].append({
                 "bolt": p["file"], "side": si, "nodes": it["n"],
                 "gap_deg": it["gap"], "holes": it["holes"],
                 "fitted": bool(it.get("fitted")), "grab": it.get("grab", "radius")})
-            if it["gap"] > 70:
+            if it["gap"] > PARAMS.get("max_gap_deg", 45.0):
                 result["warnings"].append(
-                    "%s side%d: angular gap %.1f deg — ring not closed"
+                    "%s side%d: angular gap %.1f deg exceeds recommended limit"
                     % (p["file"], si, it["gap"]))
             if it.get("fitted"):
                 result["warnings"].append(
@@ -592,14 +708,15 @@ def patch_pbarl_dims(nas_path, dmap):
 def export(PARAMS):
     """Export NASTRAN + save .ansa, then patch the PBARL diameters back in."""
     work = PARAMS["work_dir"]
-    plan = json.load(open(os.path.join(work, "plan.json")))
+    with open(os.path.join(work, "plan.json"), encoding="utf-8") as fh:
+        plan = json.load(fh)
     dmap = {}
-    pid = 10001
     for p in plan:
         if len(p["sides"]) < 2:
             continue
-        dmap[pid] = round(p["d"], 2)
-        pid += 1
+        if "bar_pid" not in p:
+            raise RuntimeError("MCP_PRECONDITION: bolt plan has no realized bar property ID; rebuild before export")
+        dmap[p["bar_pid"]] = round(p["d"], 2)
 
     out = {"patch": 0}
     if PARAMS.get("export_nas"):
@@ -617,20 +734,27 @@ def export(PARAMS):
 # --------------------------------------------------------------------------- #
 def run(PARAMS):
     stage = PARAMS.get("stage", "all")
+    if stage == "all" and not os.path.isfile(PARAMS.get("structure") or ""):
+        raise RuntimeError("MCP_PRECONDITION: stage 'all' needs an existing structure file before CAD extraction")
+    if stage not in ("extract", "build", "all"):
+        raise RuntimeError("MCP_PRECONDITION: unknown bolt stage %r" % stage)
     result = {}
     if stage in ("extract", "all"):
         result["extract"] = extract_axes(PARAMS)
     if stage == "all":
-        if PARAMS.get("structure"):
-            base.InputNastran(PARAMS["structure"])
+        structure = os.fspath(PARAMS["structure"])
+        if structure.lower().endswith(".ansa"):
+            base.Open(structure)
         else:
-            raise RuntimeError("stage 'all' needs PARAMS['structure'] — "
-                               "the bolt CATParts replaced the model")
+            base.InputNastran(structure, model_action="overwrite_model")
+        if not base.CollectEntities(DECK, None, "SHELL"):
+            raise RuntimeError("MCP_VERIFY_FAILED: structure reload produced no shell elements")
     if stage in ("build", "all"):
         result["build"] = build_connections(PARAMS)
         if PARAMS.get("export_nas") or PARAMS.get("save_ansa"):
             result["export"] = export(PARAMS)
     if PARAMS.get("report"):
-        json.dump(result, open(PARAMS["report"], "w"), indent=1, default=str)
+        with open(PARAMS["report"], "w", encoding="utf-8") as fh:
+            json.dump(result, fh, indent=1, default=str)
     print(json.dumps(result, indent=1, default=str))
     return result

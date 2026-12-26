@@ -76,21 +76,25 @@ def read_cards(path):
             if 0 <= comma < 9:
                 tag = line[:comma].strip()
                 fields = [f.strip() for f in line[comma + 1:].split(",")]
-                if tag:
+                if len(fields) == 9 and fields[-1].startswith(("+", "*")):
+                    fields = fields[:-1]  # optional continuation label, not data
+                if tag and not tag.startswith(("+", "*")):
                     cards.append([tag.rstrip("*"), fields])
                 elif cards:
                     cards[-1][1].extend(fields)
                 continue
             tag = line[:8].strip()
-            large = tag.endswith("*")
+            large = tag.endswith("*") or tag.startswith("*")
             width = 16 if large else 8
-            rest = line[8:]
+            # An explicit continuation label occupies columns 73–80. Keep
+            # reading legacy extended small-field lines when those columns
+            # contain data instead of a continuation marker.
+            marker = line[72:80].strip()
+            rest = line[8:72] if marker.startswith(("+", "*")) else line[8:]
             if tag.startswith(("+", "*")):
                 parts = _fields(rest, width)
-                # A large-field continuation repeats the card name in its first
-                # field; a small-field one starts straight at the data.
-                if tag.startswith("*") and parts:
-                    parts = parts[1:]
+                # The continuation marker has already been removed with the
+                # first eight columns. The next field is actual card data.
                 if cards:
                     cards[-1][1].extend(parts)
                 continue

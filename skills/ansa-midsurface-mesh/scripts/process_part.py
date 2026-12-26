@@ -63,6 +63,7 @@ import json
 import math
 import os
 import re
+import shutil
 import statistics
 import tempfile
 
@@ -511,7 +512,7 @@ def measure(deck):
                                   if abs(float(p["T"]) - 1.0) < 1e-9]}
 
 
-def mpar_with_target(mpar, target):
+def mpar_with_target(mpar, target, directory=None):
     """A copy of `mpar` whose target_element_length is `target` (mm).
 
     ANSA ships `target_element_length = average`, so a project mpar alone does
@@ -529,14 +530,32 @@ def mpar_with_target(mpar, target):
                      lambda m: m.group(1) + str(target), txt)
     if not n:
         return mpar
-    out = os.path.join(tempfile.gettempdir(),
-                       "mpar_%s.ansa_mpar" % str(target).replace(".", "_"))
-    with io.open(out, "w", encoding="utf-8") as fh:
+    # The old name depended on the target only. Parallel workers using the
+    # same size but different presets could overwrite, or read a partial file.
+    fd, out = tempfile.mkstemp(prefix="mpar_", suffix=".ansa_mpar", dir=directory)
+    with io.open(fd, "w", encoding="utf-8") as fh:
         fh.write(new)
     return out
 
 
 def run(params):
+    # ANSA can write its normalised criteria back to the filename it read.
+    # Never pass a project preset (or another worker's file) to that API.
+    # Keep the copies alive through export, then release them on every return.
+    with tempfile.TemporaryDirectory(prefix="ansa_mesh_") as directory:
+        local = dict(params)
+        for key in ("mpar", "qual"):
+            source = params.get(key)
+            if source and os.path.isfile(source):
+                copy = os.path.join(directory, key + os.path.splitext(source)[1])
+                shutil.copyfile(source, copy)
+                local[key] = copy
+        local["mpar"] = mpar_with_target(local.get("mpar"),
+                                         params.get("target_length"), directory)
+        return _run(local)
+
+
+def _run(params):
     cat = params.get("catpart") or params.get("source")
     if not cat or not os.path.isfile(cat):
         return {"ok": False, "error": "catpart not found: %s" % cat}
@@ -545,7 +564,6 @@ def run(params):
     repair = str(params.get("repair", "auto")).lower()
     maxt = float(params.get("max_thickness", 6.0))
     mpar, qual = params.get("mpar"), params.get("qual")
-    mpar = mpar_with_target(mpar, params.get("target_length"))
     change = str(params.get("change_option", "macro perimeters"))
     save = params.get("save")
 

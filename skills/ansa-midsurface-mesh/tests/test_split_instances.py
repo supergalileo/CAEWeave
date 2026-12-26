@@ -332,6 +332,42 @@ def test_copied_rep_has_relationship():
         check("relationship count is not inflated", len(srr) == 2, str(len(srr)))
 
 
+def test_separate_instances_manifest():
+    """Each input for per-part meshing/axis extraction gets one world placement."""
+    import csv
+    import json
+    mod = load_module()
+    with tempfile.TemporaryDirectory() as td:
+        src = Path(td) / "two.stp"
+        src.write_text(build_step(), encoding="latin-1")
+        out = Path(td) / "separate"
+        mod.split(str(src), str(out), verbose=False, separate_instances=True)
+        steps = sorted(out.rglob("*.stp"))
+        check("two separate STEP files", len(steps) == 2, str(steps))
+        check("each file has only one solid", all(cards(p)[0] == 1 for p in steps))
+        rows = json.loads((out / "_split.json").read_text(encoding="utf-8"))["parts"]
+        check("manifest lists both placements", [r["instance_index"] for r in rows] == [1, 2])
+        check("manifest points at actual files", all((out / r["step"]).exists() for r in rows))
+        check("transformed bounding boxes are different", abs(rows[1]["bbox"]["cx"] - rows[0]["bbox"]["cx"] - 100) < 1e-5)
+        with (out / "_parts.csv").open(encoding="utf-8-sig", newline="") as f:
+            lines = list(csv.DictReader(f))
+        check("CSV counts one export per row", len(lines) == 2 and all(x["导出实例"] == "1" for x in lines))
+        check("CSV keeps source product instance count", all(x["源装配实例数"] == "2" for x in lines))
+        dry = mod.split(str(src), str(out), verbose=False, dry_run=True, separate_instances=True)
+        check("dry run reports distinct placements", abs(dry["parts"][1]["bbox"]["cx"] - dry["parts"][0]["bbox"]["cx"] - 100) < 1e-5)
+        stale = steps[0].parent / "stale.stp"
+        stale.write_text("unused old output", encoding="latin-1")
+        refused = False
+        try:
+            mod.split(str(src), str(out), verbose=False, separate_instances=True)
+        except ValueError as exc:
+            refused = "stale STEP files" in str(exc)
+        check("stale STEP input is detected without deleting it", refused and stale.exists())
+    used = {}
+    names = [mod.safe_name(n, used) for n in ("A", "A__2", "a", "A__i02", "a__i02")]
+    check("generated names never collide on Windows", len({n.casefold() for n in names}) == len(names))
+
+
 def test_single_instance_is_untouched():
     """A part used once must still be written once, with its original ids."""
     mod = load_module()
@@ -420,6 +456,7 @@ def main():
         test_rep_items_point_at_both_bodies()
         test_copied_rep_has_relationship()
         test_single_instance_is_untouched()
+        test_separate_instances_manifest()
         test_clone_rewrites_only_internal_refs()
         test_bake_ids_skips_vector()
         test_replicates_shot_from_baked_geometry()

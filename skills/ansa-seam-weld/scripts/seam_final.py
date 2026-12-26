@@ -130,6 +130,8 @@ def run(params):
     report["n_conn_unused"] = len(bad)
     report["n_conn_no_fe"] = len(no_fe)
     report["conn_no_fe"] = [c._id for c in no_fe]
+    report["n_conn_realized"] = len(good) - len(no_fe)
+    report["conn_unused"] = [c._id for c in bad]
     print("connections: %d total, %d welded to two parts, %d unused, %d without FE"
           % (len(conns), len(good), len(bad), len(no_fe)))
 
@@ -160,8 +162,8 @@ def run(params):
     print("RBE2: %d, with >=2 nodes: %d, orphans: %d" % (len(rbe2), owned, len(orphan)))
 
     # --- floating nodes ----------------------------------------------------
-    # A node is "used" if an element names it, or if it is the master of a weld
-    # RBE2. `get_entity_values(deck, None)` is rejected by ANSA, so the labels
+    # A node used by a rigid element may be a master or a dependent node.
+    # `get_entity_values(deck, None)` is rejected by ANSA, so the labels
     # have to be spelled out: shells carry G1..G4, bars GA/GB, RBE2 carries GN.
     used = set()
     for t, fields in (("SHELL", ("G1", "G2", "G3", "G4")),
@@ -179,6 +181,10 @@ def run(params):
                     used.add(x._id)
                 elif isinstance(x, int) and x > 0:
                     used.add(x)
+    for kind in ("SOLID", "RBE2", "RBE3"):
+        for element in base.CollectEntities(deck, None, kind):
+            for grid in base.CollectEntities(deck, element, "GRID") or []:
+                used.add(grid._id)
     ids = {g._id for g in base.CollectEntities(deck, None, "GRID")}
     report["GRID"] = len(ids)
     report["GRID_used"] = len(used & ids)

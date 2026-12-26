@@ -229,6 +229,8 @@ def test_delete_unused():
         check("unused connection deleted", fake.deleted == [11], str(fake.deleted))
         check("report counts two parts", report.get("n_conn_two_parts") == 1,
               str(report.get("n_conn_two_parts")))
+        check("unverified FE is not counted as realized", report.get("n_conn_realized") == 0)
+        check("unused connection ids retained in diagnostics", report.get("conn_unused") == [11])
         check("deck still exported after delete", (tmp / "w.nas").is_file())
 
 

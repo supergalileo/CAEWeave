@@ -15,6 +15,7 @@ generates for that tool ends in an expression.
 from __future__ import annotations
 
 import sys
+import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -98,6 +99,35 @@ def main():
           body[-1] if body else "<empty>")
     check("get_entity_values answers 'found' instead of raising",
           "found" in code and "raise ValueError" not in code, code[:120])
+
+    # A successful native API return with no output must never accept a stale
+    # screenshot already present at the requested destination.
+    class _ShotBase:
+        def RedrawAll(self):
+            pass
+
+    class _ShotUtils:
+        def __init__(self, produce):
+            self.produce = produce
+
+        def SnapShot(self, path, fmt):
+            if self.produce:
+                Path(path).write_bytes(b"new image")
+            return 0
+
+    with tempfile.TemporaryDirectory() as td:
+        target = Path(td) / "capture.png"
+        target.write_bytes(b"old image")
+        code = S._viewport_shot_code(str(target), "PNG")
+        rejected = False
+        try:
+            exec(code, {"base": _ShotBase(), "utils": _ShotUtils(False)})
+        except RuntimeError as exc:
+            rejected = "MCP_VERIFY_FAILED" in str(exc)
+        check("missing screenshot flags failure and preserves old file",
+              rejected and target.read_bytes() == b"old image")
+        exec(code, {"base": _ShotBase(), "utils": _ShotUtils(True)})
+        check("fresh screenshot replaces only after readback", target.read_bytes() == b"new image")
 
     print("\n%d checks, %d failed" % (TOTAL[0], len(FAIL)))
     return 0 if not FAIL else 1

@@ -148,7 +148,7 @@ enforces that: a file importing as two solids stops with an error naming both
 rather than meshing whichever ANSA listed first.
 
 ```
-python scripts/split_step.py --src tailgate.stp --out out/00_split
+python scripts/split_step.py --src tailgate.stp --out out/00_split --separate-instances
 python scripts/split_step.py --src tailgate.stp --out out/00_split --dry-run
 ```
 
@@ -184,6 +184,13 @@ product's `SHAPE_REPRESENTATION` items **and their own
 `items` but not bridged by a relationship imports as nothing (2 `MANIFOLD_SOLID_BREP`
 in the file, 1 PSHELL / 6 faces in ANSA; the relationship brings it to 2 PSHELL /
 12 faces). Each copy is then baked with its own transform. The CSV column
+Use `--separate-instances` for per-part meshing and fastener-axis extraction.
+It writes one independently placed STEP per assembly occurrence, with `__i02`,
+`__i03`, … suffixes for additional instances. Both manifests describe every
+output file; the CSV retains the source product name, source instance count and
+instance index. Grouped export remains available for CAD inspection. On the
+class5 model the separate mode yields 25 sheet, 159 seam and 31 fastener files.
+
 **导出实例** is what actually went into each file - it equals 装配实例 unless a
 placement could not be resolved, in which case the row is flagged.
 
@@ -328,6 +335,13 @@ copies the mpar and rewrites its `target_element_length` line. Do **not** try
 `mesh.SetMeshParamTargetLength(8)` - that call takes an ANSA defaults *label*,
 not a number. A missing `--mpar` / `--qual` now prints a WARNING instead of
 silently falling back to ANSA defaults.
+
+`process_part.py` makes private copies of both presets for each operation.
+ANSA 24.1.2 was observed writing normalised quality criteria back to the
+filename it read; concurrent workers also used to share the same temporary
+mpar filename for equal target sizes. Private temporary files prevent both
+source mutation and cross-worker interference. The copies are removed after
+the part has finished, including on a failed run.
 
 Workers scale roughly linearly until RAM or license slots run out: 6 workers on  
 16 cores / 64 GB took 540 parts in ~30 min (≈0.4-0.9 GB per worker). Re-run the  

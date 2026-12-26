@@ -104,6 +104,7 @@ call holds the IAP socket for the whole run.
 | `layer_gap` | `3.0` | axial gap that starts a new plate layer |
 | `merge_gap` | `4.0` | adjacent layers closer than this share one RBE2 |
 | `single_side` | `()` | part-number prefixes treated as single-plate |
+| `max_gap_deg` | `45.0` | report a circumferential coverage warning above this limit |
 | `export_nas` / `save_ansa` / `report` | `None` | outputs |
 
 A directory that holds STEP bolts used to produce an empty list (only
@@ -112,6 +113,21 @@ Paths that do not exist now print a WARNING. Files that import with no faces, or
 whose geometry has no tube axis (a solid nut rather than a bolt), are written to
 `bolt_skipped.json` with the reason and reported as `skipped` - they are never
 counted as successful axes or dropped silently.
+
+`bolts` accepts a directory or a single file directly, including a path string.
+An empty directory is rejected before opening CAD; if none of the inputs yields
+an axis, the extraction fails with a diagnostic report. For multi-instance STEP
+assemblies, use the midsurface splitter's `--separate-instances` option first.
+
+Build rejects incomplete sides before creating centre grids. Identical
+whole-joint rings in the same plan share one interface, with the duplicate
+reported in `plan_diagnostics.json`. An existing six-DOF RBE2 can be reused for
+a single-side ring if all ring nodes are its dependents and its centre matches.
+Other overlaps are reported for review. Explicit `single_side` cannot become a
+through-bolt through fallback layer fitting. The builder chooses free GRID,
+CBAR and property IDs based on the loaded model, and records the actual IDs for
+export. An angular gap above 45° is reported even when the joint is generated;
+review the ring before accepting it for analysis.
 
 ## Rules that make or break the joint
 

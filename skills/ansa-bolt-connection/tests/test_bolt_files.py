@@ -94,6 +94,29 @@ class TestBoltFiles(unittest.TestCase):
             self.assertIn("WARNING", buf.getvalue())
             self.assertIn("gone.stp", buf.getvalue())
 
+    def test_directory_string_and_pathlike_are_single_inputs(self):
+        ns = load()
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            file = root / "real.stp"
+            file.write_text("x")
+            (root / "not_a_file.step").mkdir()
+            for source in (td, root, file, str(file)):
+                self.assertEqual(ns["_bolt_files"](source), [str(file)])
+
+    def test_empty_directory_refuses_before_opening_cad(self):
+        ns = load()
+        with tempfile.TemporaryDirectory() as td:
+            with self.assertRaisesRegex(RuntimeError, "MCP_PRECONDITION"):
+                ns["extract_axes"]({"bolts": td, "work_dir": td})
+            self.assertEqual(ns["base"].opened, [])
+
+    def test_all_without_structure_refuses_before_extraction(self):
+        ns = load()
+        with self.assertRaisesRegex(RuntimeError, "MCP_PRECONDITION"):
+            ns["run"]({"stage": "all"})
+        self.assertEqual(ns["base"].opened, [])
+
 
 class TestSkippedReport(unittest.TestCase):
     def test_no_faces_and_no_axis_are_written_out(self):

@@ -229,6 +229,14 @@ python tools\sync_skills.py --install-hook   :: 装 pre-push 钩子，推送前�
 
 ### 5.1 抽中面 + 划网格
 
+多实例 STEP 装配先按安装位置拆分，网格及紧固件流程各读一个实例文件：
+
+```bash
+python skills/ansa-midsurface-mesh/scripts/split_step.py --src <project>/assembly.stp --out <out>/split --separate-instances
+```
+
+批量网格会为每件复制 mpar 和 qual，保护项目原始预设。
+
 ```python
 PARAMS = {
     "catpart": r"<project>/part.CATPart",
@@ -313,6 +321,14 @@ run(PARAMS)
 ```
 
 脚本会自动：设宽度 → 布焊点 → 转单元 → 统计重划/改属性 → 还原板属性 → 列出失败焊缝。
+
+刚性焊缝装配导出后、加载工况前运行离线预检：
+
+```bash
+python skills/ansa-seam-weld/scripts/seam_solver_prep.py <out>/seam_welded.nas --report <out>/rigid_audit.json
+```
+
+若工程上明确采用全六自由度刚性焊接，可使用 `--rigid-6dof --repair-slivers --out <out>/seam_prepared.nas` 生成独立修复版。涉及已有载荷、其他连接或不满足安全短边条件的缺陷，先按实际工况处理。详见焊缝 Skill 的离线求解预检查章节。
 
 ### 5.4 衬套连接
 

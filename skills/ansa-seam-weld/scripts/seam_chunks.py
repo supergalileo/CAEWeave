@@ -83,25 +83,47 @@ def realize_chunks(good, deck, params, report):
     return n
 
 
+def replacement_results(originals):
+    """Only a complete, FE-verified set may replace its source connection."""
+    fully_replaced, rows = [], []
+    for original, chunks, expected in originals:
+        realized = []
+        for c in chunks:
+            try:
+                if connections.GetFirstFeRep(c):
+                    realized.append(c._id)
+            except Exception:
+                pass
+        complete = expected > 0 and len(realized) == expected
+        if complete:
+            fully_replaced.append(original)
+        rows.append({"original_id": original._id, "expected": expected,
+                     "created": [c._id for c in chunks], "realized": realized,
+                     "complete": complete})
+    return fully_replaced, rows
+
+
 def run(params):
     deck = constants.NASTRAN
     ids = json.load(open(params["bad_json"], encoding="utf-8"))
     size = float(params.get("chunk", CHUNK))
     report = {"input": len(ids), "built": 0, "chunks": 0, "deleted": 0}
 
-    made, originals = [], []
+    made, originals, missing = [], [], []
     for cid in ids:
         conn = base.GetEntity(deck, "SeamLine_Type", int(cid))
         if conn is None:
+            missing.append(int(cid))
             continue
         pts = _pts_of(conn, int(params.get("samples", 40)))
         if len(pts) < 2:
+            originals.append((conn, [], 0))
             continue
         pieces = _chunks(pts, size)
+        valid = [piece for piece in pieces
+                 if len(piece) >= 2 and math.dist(piece[0], piece[-1]) >= 0.5]
         new = []
-        for piece in pieces:
-            if len(piece) < 2 or math.dist(piece[0], piece[-1]) < 0.5:
-                continue
+        for piece in valid:
             try:
                 curve = base.CreateCurve(len(piece), [p[0] for p in piece],
                                          [p[1] for p in piece], [p[2] for p in piece])
@@ -110,9 +132,9 @@ def run(params):
                 continue
             if c is not None:
                 new.append(c)
+        originals.append((conn, new, len(valid)))
         if new:
             made.extend(new)
-            originals.append(conn)
             report["built"] += 1
             report["chunks"] += len(new)
     print("chunked %d seams into %d pieces" % (report["built"], report["chunks"]))
@@ -153,10 +175,15 @@ def run(params):
         if good:
             realize_chunks(good, deck, params, report)
 
-    if params.get("delete_originals") and originals:
-        base.DeleteEntity(originals)
-        report["deleted"] = len(originals)
-        print("deleted %d originals" % len(originals))
+    # Being able to construct a curve or attach two parts does not prove that
+    # the manager realized an FE representation. Keep the original for every
+    # partial/failed replacement so the missing weld remains traceable.
+    fully_replaced, report["original_results"] = replacement_results(originals)
+    report["missing_original_ids"] = missing
+    if params.get("delete_originals") and fully_replaced:
+        base.DeleteEntity(fully_replaced)
+        report["deleted"] = len(fully_replaced)
+        print("deleted %d fully replaced originals" % len(fully_replaced))
 
     if params.get("xml_out"):
         allc = base.CollectEntities(deck, None, "SeamLine_Type")

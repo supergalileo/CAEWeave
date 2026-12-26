@@ -1979,9 +1979,20 @@ def _mcp_shot(path, fmt, wanted_title):
 '''
 
 _WINDOW_SHOT_TAIL = r'''
-_mcp_result = _mcp_shot(__OUT__, __FMT__, __TITLE__)
+import os as _shot_os
+_mcp_result = _mcp_shot(__STAGED__, __FMT__, __TITLE__)
+if not _shot_os.path.isfile(__STAGED__) or _shot_os.path.getsize(__STAGED__) <= 0:
+    raise RuntimeError("MCP_VERIFY_FAILED: window screenshot did not produce an image")
+_shot_os.replace(__STAGED__, __OUT__)
+_mcp_result['file'] = __OUT__
+_mcp_result['size'] = _shot_os.path.getsize(__OUT__)
 _mcp_result
 '''
+
+
+def _staged_screenshot(path: str | Path) -> str:
+    p = Path(path)
+    return str(p.with_name(p.stem + "." + new_operation_id() + p.suffix))
 
 
 def _window_shot_code(path: Path, image_format: str,
@@ -1989,9 +2000,26 @@ def _window_shot_code(path: Path, image_format: str,
     fmt = "bmp" if image_format.lower() in ("bmp",) else "png"
     return (_WINDOW_SHOT_CODE
             + _WINDOW_SHOT_TAIL
+            .replace("__STAGED__", repr(_staged_screenshot(path)))
             .replace("__OUT__", repr(str(path)))
             .replace("__FMT__", repr(fmt))
             .replace("__TITLE__", repr(window_title)))
+
+
+def _viewport_shot_code(path: str, image_format: str) -> str:
+    staged = _staged_screenshot(path)
+    return f"""
+import os
+try:
+    base.RedrawAll()
+except Exception:
+    pass
+ret = utils.SnapShot({staged!r}, {image_format!r})
+if not os.path.isfile({staged!r}) or os.path.getsize({staged!r}) <= 0:
+    raise RuntimeError('MCP_VERIFY_FAILED: native screenshot did not produce an image (return=%r)' % ret)
+os.replace({staged!r}, {path!r})
+{{'file': {path!r}, 'return': ret, 'exists': True, 'size': os.path.getsize({path!r})}}
+"""
 
 
 @mcp.tool()
@@ -2016,21 +2044,21 @@ def ansa_screenshot(path: str, image_format: str = "png",
     p, err = _resolve_out(path)
     if p is None:
         return f"**{err}**"
-    if target.strip().lower() == "window":
+    target = target.strip().lower()
+    fmt = image_format.strip().lower()
+    if target not in ("window", "viewport"):
+        return "**MCP_PRECONDITION: target must be viewport or window**"
+    native_formats = {"png": "PNG", "jpg": "JPEG", "jpeg": "JPEG", "bmp": "BMP", "tif": "TIFF", "tiff": "TIFF"}
+    if fmt not in native_formats:
+        return "**MCP_PRECONDITION: unsupported screenshot format**"
+    if target == "window":
+        if fmt not in ("png", "bmp"):
+            return "**MCP_PRECONDITION: window screenshot supports PNG or BMP**"
         code = _window_shot_code(p, image_format, window_title.strip())
         return _fmt(SESSION.run(code, timeout=float(timeout),
                                 tool="ansa_screenshot",
                                 params={"path": str(p), "target": "window"}))
-    code = f"""
-try:
-    base.RedrawAll()
-except Exception:
-    pass
-ret = utils.SnapShot({p!r}, {image_format!r})
-import os
-{{'file': {p!r}, 'return': ret, 'exists': os.path.exists({p!r}),
-  'size': os.path.getsize({p!r}) if os.path.exists({p!r}) else 0}}
-"""
+    code = _viewport_shot_code(str(p), native_formats[fmt])
     return _fmt(SESSION.run(code, timeout=float(timeout), tool="ansa_screenshot"))
 
 

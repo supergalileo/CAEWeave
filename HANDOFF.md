@@ -25,6 +25,10 @@
 | 12-13~12-19 补 | 第十一个技能 `biw-stiffness-report`（四张交付表 + 优化产物 → 单文件 HTML，不依赖 ANSA）；12-14 修编排层 G2 门禁死锁与口径核对；12-17 overlay 完整优化链路首次跑通（76 min 47 s、6 轮收敛，K 6978→6981 N·m/deg）；12-19 文档口径统一到 11 个技能、`pyproject` 版本同步 |
 | 下一步 | 6.1 的**包边**（`Hemming_Type`，接口与缝焊同源但未验证）；class5 若要用仓库版 `split_step` 重跑，注意它把 N 个实例放进**同一个 STEP**（补 SRR），和 12-08 临时方案「每实例一个 .stp」输入格式不同 |
 
+## 2026-12-26 实跑复盘
+
+class5 真实算例的代码修复、复测结果和工程边界见 [docs/class5-retrospective-2026-12-26.md](docs/class5-retrospective-2026-12-26.md)。逐件网格和紧固件提取使用 `split_step.py --separate-instances`；刚性焊缝裸装配导出后可用 `seam_solver_prep.py` 做依赖和狭长三角形预检，明确刚性假设后生成新 deck。注意保留首次失败的求解记录和未实现连接诊断，临时预设与截图文件均应隔离并验证。
+
 ## 1. 先读三个文件
 
 | 顺序 | 文件 | 为什么 |
