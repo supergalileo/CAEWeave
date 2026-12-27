@@ -24,7 +24,9 @@ from __future__ import annotations
 
 import csv
 import importlib.util
+import io
 import json
+import contextlib
 import os
 import shutil
 import sys
@@ -32,6 +34,7 @@ import tempfile
 import time
 import xml.etree.ElementTree as ET
 from pathlib import Path
+from unittest.mock import Mock, patch
 
 ROOT = Path(__file__).resolve().parents[3]
 SCRIPTS = ROOT / "skills" / "biw-thickness-sensitivity" / "scripts"
@@ -380,6 +383,25 @@ def main():
               rows2[0]["dK_Nmdeg_per_mm"])
         check("stiffness mode has no dM in the .sens", "dM_kg_per_mm" not in rows2[0],
               list(rows2[0]))
+        check("meta records the iteration-0 SLK provenance",
+              json.load(open(tmp / "sens_meta.json", encoding="utf-8")).get("slk_basis") == "iteration0",
+              json.load(open(tmp / "sens_meta.json", encoding="utf-8")).get("slk_basis"))
+        # legacy fallback: only <job>.slk exists -> parser still maps the one block, and
+        # records that provenance explicitly (runner uses the same fallback order)
+        sens_leg = tmp / "leg.0.sens"
+        sens_leg.write_text("\n".join(" %14.6E" % v for v in (-3.0e8, -2.0e8, 0.0)) + "\n",
+                            encoding="utf-8")
+        (tmp / "leg.slk").write_text('C;K"NEGKTOR - EQATN"\n', encoding="utf-8")
+        out_leg = tmp / "leg.csv"
+        rc_leg = ps.main([str(sens_leg), "--model", str(model_p), "--config", str(tmp / "c2.json"),
+                          "--out", str(out_leg)])
+        meta_leg = json.load(open(tmp / "sens_meta.json", encoding="utf-8"))
+        check("legacy <job>.slk fallback parses the same block",
+              rc_leg == 0 and float(next(csv.DictReader(open(out_leg, encoding="utf-8-sig")))["dK_Nmdeg_per_mm"]) > 0,
+              rc_leg)
+        check("legacy fallback is marked in meta", meta_leg.get("slk_basis") == "legacy", meta_leg.get("slk_basis"))
+        check("legacy fallback meta points at the legacy file",
+              os.path.basename(meta_leg.get("slk") or "") == "leg.slk", meta_leg.get("slk"))
 
         # response_sign 显式翻转
         cfgp3 = json.loads(json.dumps(cfgp))
@@ -495,6 +517,27 @@ def main():
         check("cleanup_stale actually deletes them",
               not any((tmp / ("st" + e)).exists() for e in (".out", ".0.sens", ".slk")))
 
+        # 2026-12-26 实跑缺陷：OptiStruct 2020 写 `<job>.0.slk`（带迭代号），旧版只找
+        # `<job>.slk`，导致 --stop-at-sens 永不触发（.0.sens 已落地却继续跑迭代 1）
+        it0 = tmp / "it0.0.slk"
+        it0.write_text('C;K"NEGKTOR - EQATN"\n', encoding="utf-8")
+        legacy = tmp / "legacy.slk"
+        legacy.write_text('C;K"OLD - MASS"\n', encoding="utf-8")
+        check("find_slk finds the real OptiStruct 2020 <job>.0.slk",
+              ro.find_slk(str(tmp), "it0") == str(it0), ro.find_slk(str(tmp), "it0"))
+        check("find_slk falls back to legacy <job>.slk",
+              ro.find_slk(str(tmp), "legacy") == str(legacy))
+        check("find_slk returns None when neither exists",
+              ro.find_slk(str(tmp), "absent") is None)
+        check("has_names accepts the iteration-0 slk response line", ro.has_names(str(it0)))
+        (tmp / "both.0.slk").write_text('C;K"NEW - EQATN"\n', encoding="utf-8")
+        (tmp / "both.slk").write_text('C;K"OLD - MASS"\n', encoding="utf-8")
+        check("find_slk prefers <job>.0.slk over a stale <job>.slk",
+              ro.find_slk(str(tmp), "both") == str(tmp / "both.0.slk"))
+        removed2 = ro.cleanup_stale(str(tmp), "both")
+        check("cleanup_stale removes both .0.slk and .slk",
+              sorted(removed2) == ["both.0.slk", "both.slk"], removed2)
+
         fresh = tmp / "fresh.slk"
         fresh.write_text('C;K"MASS - MASS"\n', encoding="utf-8")
         ok, why = ro.from_this_run(str(fresh), time.time() - 5)
@@ -505,6 +548,76 @@ def main():
         empty.write_text("", encoding="utf-8")
         check("has_names rejects an empty/headerless .slk", not ro.has_names(str(empty)))
         check("has_names accepts a real response line", ro.has_names(str(fresh)))
+        # Exercise the real entry point without launching or killing a solver.
+        # The initial naming fix left an undefined `slk` after taskkill; tests
+        # of filename helpers alone did not reach that branch.
+        for ext, label in ((".0.slk", "iteration-zero"), (".slk", "legacy")):
+            job = tmp / ("entry_" + label + ".fem")
+            job.write_text("SOL 200\n", encoding="utf-8")
+            bat = tmp / "fake_solver.bat"
+            bat.write_text("mock", encoding="utf-8")
+
+            def fake_popen(*_args, **_kwargs):
+                job.with_suffix(".out").write_text("ITERATION   0\n", encoding="utf-8")
+                job.with_suffix(".0.sens").write_text("1.0\n" * 40, encoding="utf-8")
+                job.with_suffix(ext).write_text('C;K"NEGKTOR - EQATN"\n', encoding="utf-8")
+                return Mock(pid=999999, poll=Mock(return_value=None))
+
+            with patch.object(ro, "find_solver", return_value=str(bat)), \
+                    patch.dict(os.environ, {"OPTISTRUCT_BAT": str(bat)}), \
+                    patch.object(ro.subprocess, "Popen", side_effect=fake_popen), \
+                    patch.object(ro.subprocess, "run", return_value=Mock(returncode=0)) as kill, \
+                    patch.object(ro.time, "sleep"), \
+                    patch.object(ro, "wait_stable", return_value=True) as stable:
+                rc = ro.main([str(job), "--stop-at-sens"])
+                check("main early-stop succeeds with " + label, rc == 0 and kill.call_count == 1)
+                check("main stabilises selected " + label + " SLK", stable.call_args.args[0][-1] == str(job.with_suffix(ext)))
+
+        job = tmp / "entry_timeout.fem"
+        job.write_text("SOL 200\n", encoding="utf-8")
+        with patch.dict(os.environ, {"OPTISTRUCT_BAT": str(bat)}), \
+                patch.object(ro.subprocess, "Popen", return_value=Mock(pid=999999, poll=Mock(return_value=None))), \
+                patch.object(ro.subprocess, "run", return_value=Mock(returncode=0)), \
+                patch.object(ro.time, "sleep"), patch.object(ro, "wait_stable", return_value=True):
+            check("timeout with no SLK fails cleanly", ro.main([str(job), "--stop-at-sens", "--timeout-min", "-1"]) == 1)
+        # Header-only .0.slk: the runner must not mistake a file being written for a
+        # complete response list, must not kill the solver, and must fail the checks.
+        job_h = tmp / "entry_header_only.fem"
+        job_h.write_text("SOL 200\n", encoding="utf-8")
+
+        def fake_popen_header(*_args, **_kwargs):
+            job_h.with_suffix(".out").write_text("ITERATION   0\n", encoding="utf-8")
+            job_h.with_suffix(".0.sens").write_text("1.0\n" * 40, encoding="utf-8")
+            job_h.with_suffix(".0.slk").write_text("C;K\"HEADER ONLY\"\n", encoding="utf-8")
+            return Mock(pid=999999, poll=Mock(return_value=0))
+
+        with patch.dict(os.environ, {"OPTISTRUCT_BAT": str(bat)}), \
+                patch.object(ro.subprocess, "Popen", side_effect=fake_popen_header), \
+                patch.object(ro.subprocess, "run", return_value=Mock(returncode=0)) as kill_h, \
+                patch.object(ro.time, "sleep"), patch.object(ro, "wait_stable", return_value=True), \
+                contextlib.redirect_stdout(io.StringIO()) as buf_h:
+            rc_h = ro.main([str(job_h), "--stop-at-sens"])
+        check("header-only SLK does not trigger early stop", rc_h == 1 and kill_h.call_count == 0, (rc_h, kill_h.call_count))
+        check("header-only SLK is reported as missing names", "没有响应名" in buf_h.getvalue())
+
+        # Early stop that cannot be confirmed stable (truncated files after taskkill) must fail.
+        job_u = tmp / "entry_unstable.fem"
+        job_u.write_text("SOL 200\n", encoding="utf-8")
+
+        def fake_popen_unstable(*_args, **_kwargs):
+            job_u.with_suffix(".out").write_text("ITERATION   0\n", encoding="utf-8")
+            job_u.with_suffix(".0.sens").write_text("1.0\n" * 40, encoding="utf-8")
+            job_u.with_suffix(".0.slk").write_text('C;K"NEGKTOR - EQATN"\n', encoding="utf-8")
+            return Mock(pid=999999, poll=Mock(return_value=None))
+
+        with patch.dict(os.environ, {"OPTISTRUCT_BAT": str(bat)}), \
+                patch.object(ro.subprocess, "Popen", side_effect=fake_popen_unstable), \
+                patch.object(ro.subprocess, "run", return_value=Mock(returncode=0)), \
+                patch.object(ro.time, "sleep"), patch.object(ro, "wait_stable", return_value=False), \
+                contextlib.redirect_stdout(io.StringIO()) as buf_u:
+            rc_u = ro.main([str(job_u), "--stop-at-sens"])
+        check("unstable products after early stop fail", rc_u == 1 and "未稳定" in buf_u.getvalue(), rc_u)
+
         rc = ro.main(["--help"]) if False else 0
         src = (SCRIPTS / "run_optistruct.py").read_text(encoding="utf-8")
         check("no hardcoded solver path in the source",

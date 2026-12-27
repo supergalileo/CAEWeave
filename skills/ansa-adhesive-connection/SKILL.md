@@ -63,6 +63,13 @@ plate A ──RBE3 spider──┘
 
 ## Workflow
 
+For a full BIW, use `../ansa-biw-preprocess/SKILL.md`. Establish whether fixed
+glass and its adhesive beads are in scope before matching substrates. A bead
+with an excluded partner remains in the reference ledger with that reason;
+an unmatched in-scope bead needs diagnosis. A manufactured gap and a forced
+gap are separate acceptance evidence. Material placeholders require explicit
+labelling, and preceding connection families must survive the cumulative build.
+
 ```
 scripts/adh_audit.py    plates per body + class,      offline, no licence
 scripts/adh_build.py    attach + realise + material,  INSIDE ANSA

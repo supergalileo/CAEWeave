@@ -58,6 +58,12 @@ class TestGlue(unittest.TestCase):
             self.assertIsNotNone(
                 self.mod["sibling"](name, {"scripts_dir": SCRIPTS}), name)
 
+    def test_explicit_missing_preset_fails_before_opening_model(self):
+        for key in ("mpar", "qual"):
+            result = self.mod["run"]({key: os.path.join(self.dir, "missing")})
+            self.assertEqual(result["status"], "error")
+            self.assertIn(key, result["error"])
+
     def test_scripts_dir_honours_the_param(self):
         self.assertEqual(os.path.abspath(self.mod["scripts_dir"]({"scripts_dir": SCRIPTS})),
                          os.path.abspath(SCRIPTS))

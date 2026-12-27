@@ -1,7 +1,8 @@
 ---
 name: biw-optimization-workflow
-description: 把「料厚灵敏度」与「叠层壳拓扑」串成一条白车身刚度优化流程——用一份 plan.json 钉住基线口径（扭矩/座点/测量点/单位/K0），G1 筛候选件、G2 生成叠层设计域，并在两次交接处设门禁（DSA 基线与 G0 偏差 >1% 就停、config 口径与 plan 不一致就停、未收敛不许写刚度提升）。当用户要做"BIW 结构优化流程""先灵敏度再拓扑""刚度优化方案""哪件该加厚、加在哪""把两个技能串起来"，或已经跑过料厚灵敏度想继续做局部加强布局时使用。本身不建模、不解算，G3 真实加强板+焊点不在范围内。**只在要把 G0/G1/G2 串成一条可复核流程时用**；只要其中一步（单跑灵敏度、单跑拓扑、单出报告）时不要用这个。
-agent_created: true
+description: 编排白车身刚度优化的 G0 基线、G1 料厚灵敏度和 G2 叠层壳拓扑；通过 plan.json 管理统一工况、基线校验、候选件、质量预算及迭代门禁。适用于 BIW 刚度优化方案、灵敏度与局部加强布局联动、交接以及工程复核。求解与模型构建由相应技能执行，真实设计增益需要独立静力复算。
+metadata:
+  agent_created: true
 ---
 
 # BIW 刚度优化编排（G0 → G1 → G2）
@@ -24,8 +25,8 @@ agent_created: true
 - 要做「给定增重预算，扭转刚度最大化」的方案对比；
 - 需要一份能交给别人复核的流程记录（哪台机器、哪个 commit、什么基线）。
 
-不适用：只想要灵敏度排序（直接用 `biw-thickness-sensitivity`）；只想要密度图（直接用
-`biw-overlay-topology`）；真实加强板 + 焊点建模（G3，不在任何技能里）。
+单独的灵敏度、密度图和 G3 加强板任务分别使用 `biw-thickness-sensitivity`、
+`biw-overlay-topology`、`biw-reinforcement-patch`。
 
 ## 四道门
 
@@ -33,17 +34,17 @@ agent_created: true
 |---|---|---|
 | **G0 基线** | `.out` 里读到 K（compliance 或 KTOR），>0；两种算法都在时相差 ≤1% | 口径不一致：先统一约束点/测量点/扭矩，别往下走 |
 | **G1 候选件** | `sens_meta.json` 的 k0 与 G0 相差 ≤1%；`dK>0` 的件按 \|dK\|/kg 排序取 Top-N | 缺 k0 或 G0 基线 → `candidates` 默认拒绝；`--allow-unverified` 放行后 gate 仍标红。全为负 → 大概率 fl/fr 或 `response_sign` 配反，先查符号 |
-| **口径核对** | `check-config`：DSA 的 `measure.fl/fr/rl/rr` 与 plan 座点**同序**、load/fix 只用座点、overlay 的扭矩/预算/pid 与 plan 一致 | 1% 的 K 门禁只比结果；两边用同一组错座点时它不响，靠这一步拦 |
-| **G2 布局** | `g2-done` 回填 postprocess 迭代史：末两轮 K 与体积分数变化都 ≤0.5% 才算收敛 | 未收敛就只当筛选，报告里禁止写刚度提升 |
-| **结论** | 只有 G3（真实板 + 偏置 + 焊点）复算才能给增益结论 | 本技能永远不越过这条线 |
+| **口径核对** | `check-config`：带 `--arm-mm` 的 plan 校验 DSA 同序测点、完整 SPC、前座力偶大小/方向、力臂；overlay 核对基线 deck、工况号、单位、PID 子集及 kg 预算 | 先确认真实节点坐标和功能，再对照 G0 卡片；仅 K 一致无法证明边界相同 |
+| **G2 布局** | `g2-done` 回填 postprocess 迭代史：实际末两轮 K 相对变化及体积分数绝对变化都 ≤0.5% / 0.005，且有完整数据，判为数值稳定 | 结合求解器结束语、约束可行性及密度场成熟度，再决定布局价值 |
+| **结论** | 厚度方案经独立 SOL 101 复算后可给实际厚度增益；G2 加强板须经 G3（真实板 + 偏置 + 焊点）复算 | 工程结果附同工况、质量、模型差异及求解证据 |
 
 ## 命令
 
 ```bash
 # G0：写 plan（口径一次写死）
 python scripts/plan.py init --out plan.json --model <case>/torsion.fem \
-       --project Model3 --moment 2000 --seats 1461249,1461246,1461241,1461250 \
-       --front-mid 1461111 --budget-kg 3.0
+       --project BIW --moment 2000 --seats <fl,fr,rl,rr> \
+       --front-mid <node> --arm-mm <实际前座Y间距> --budget-kg 3.0
 
 # G0：把基线 K 读进来（跑完静力/灵敏度之后）
 python scripts/plan.py baseline --plan plan.json --out-file out/cases/torsion.out
@@ -59,6 +60,8 @@ python scripts/plan.py check-config --plan plan.json \
 
 # G2：生成叠层拓扑 config（kg 预算原样传下去）
 python scripts/plan.py overlay-config --plan plan.json --out-config out/overlay.json --mode quick
+# 混合材料候选中，按已确认的单一 MID 与工程区域选择 G1 子集
+python scripts/plan.py overlay-config --plan plan.json --out-config out/overlay.json --mode quick --pids <pid1,pid2>
 
 # G2：优化跑完，把 postprocess 的迭代史写回来判收敛
 python scripts/plan.py g2-done --plan plan.json --post out/topo_post.json
@@ -82,10 +85,10 @@ python skills/biw-overlay-topology/scripts/build_overlay.py out/overlay.json
 
 | 键 | 内容 |
 |---|---|
-| `case` | 扭矩、四个座点、保险杠中点、测量方式（`master_node` / `spec_100mm`） |
+| `case` | 扭矩、四个座点、保险杠中点、实际力臂 `arm_mm`、测量方式（当前 DSA 可核对 `master_node`，`spec_100mm` 须先实现测点响应） |
 | `budget_kg` | 增重预算。**只有 kg**，体积分数由 overlay 按实际面积/密度折算并记进摘要 |
-| `baseline` | `k_t0`、来源（compliance/ktor）、DOF、是否冲突 |
-| `stages.g1` | 候选件（pid、料厚、dK、ΔK%/kg）、过滤掉的负灵敏度件数 |
+| `baseline` | `k_t0`、来源（compliance/ktor）、DOF、是否冲突、求解器 Volume/Mass 行换算的 `mass_total` kg 与 `mass_source`（有数据时） |
+| `stages.g1` | 候选件（pid、料厚、dK/dt、dK/dm，后者单位 (N·m/deg)/kg）、过滤掉的负灵敏度件数 |
 | `stages.g2` | overlay config 路径、模式、预算；`converged` / `converged_via`（auto/yes/no）/ `why`（判据原话）/ `k_first`→`k_final` / `n_rounds`，全部由 `g2-done` 写 |
 | `provenance` | 创建时间、git commit、求解器名 |
 
@@ -129,15 +132,21 @@ python skills/biw-overlay-topology/scripts/build_overlay.py out/overlay.json
 
 这不是免责声明，是防止把 8 轮 quick 的数字拿去汇报。
 
+## 求解前的工程复核与实物方案
+
+需要对外交付或追求真实刚度增益时，阅读 [工程验收指南](references/engineering-validation.md)。
+先用真实坐标建立主节点口径，并对照 G0 deck 逐条核对 G1 边界；旧 plan 缺 `arm_mm` 时只做兼容性的节点集合核对。
+用 G1 原始灵敏度建立一个可制造的料厚方案并静力复算，可以独立形成真实厚度优化结论。
+如需声称 G2 加强板的收益，则进入 [`biw-reinforcement-patch`](../biw-reinforcement-patch/SKILL.md) 的独立 G3 结构重构及复算流程。两类设计均按原始 G0 的同一工况审计质量和刚度。
+
 ## 已知未验证
 
-- G2 → G3 的数值链路：本技能只生成 config，**没有端到端跑过 final 收敛算例**；
-  Model3 那份 quick 8 轮的算例不收敛，不能当作流程验证。
+- G2 → G3 的工程链路：加强板独立网格和离散连接卡片已完成 Class 5 集成验证；整车真实接头工艺和生产加强板效果仍需项目复算。
 - `g2-done` 的判据（末两轮 K 与体积分数都 ≤0.5%）是工程取值，**没有在真实收敛算例上标定过**：
   真正收敛的算例末两轮往往远小于 0.5%，这个阈值偏宽松；跑完第一个 final 算例后应回填实测值。
 - `baseline` 的 compliance 与 KTOR 交叉核对只在 `.out` 同时含两张表时才生效；
   12-10 的 DSA deck 只有 `EQATN KTOR`，所以那条路径实际只用了 KTOR。
-- `check-config` 只比口径（座点/扭矩/PID/预算），**不验节点是否真的存在**——
+- `check-config` 比对配置字段，**不验节点是否真的存在，也不会遍历 deck 的实际 SPC/LOAD 卡**——
   节点号打错但四个都错成一样时，它和 1% 门禁都不响，只能靠 `scan_rbe2` 出图确认。
 - 门槛 1%（基线一致性）是工程取值，没有在多个车型上标定过。
 

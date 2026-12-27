@@ -546,7 +546,10 @@ def run(params):
         local = dict(params)
         for key in ("mpar", "qual"):
             source = params.get(key)
-            if source and os.path.isfile(source):
+            if source and not os.path.isfile(source):
+                return {"ok": False, "status": "error",
+                        "error": "%s not found: %s" % (key, source)}
+            if source:
                 copy = os.path.join(directory, key + os.path.splitext(source)[1])
                 shutil.copyfile(source, copy)
                 local[key] = copy

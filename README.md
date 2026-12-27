@@ -63,7 +63,7 @@ CAEWeave 将 AI Agent 与 CAE 软件 API、工程脚本及质量检查流程结�
 | **连接建模** | 螺栓、焊点、焊缝、胶粘、衬套 | 已实现 |
 | **工程质量检查** | 模型快照、实体差异、输入文件回读、属性与材料引用校验、失败隔离 | 已实现 |
 | **刚度分析与优化** | 扭转、弯曲、模态工况，料厚灵敏度、叠层壳拓扑优化 | 已实现相关脚本 |
-| **优化流程与报告** | 基线一致性检查、候选区域生成、HTML 报告 | G0–G2 已实现；G3 待验证 |
+| **优化流程与报告** | 基线一致性检查、候选区域生成、独立加强板重构及 HTML 报告 | G0–G2 已实现；G3 工具链已在副车架上验证 |
 
 ## 工程案例
 
@@ -114,7 +114,7 @@ G0 基线确认（载荷 · 约束 · 测点 · 初始刚度）
   → G1 料厚灵敏度（单位增重收益 · 候选件排序）
     → G2 叠层壳拓扑（局部附加材料候选布局）
       ├─ 输出 HTML 优化报告
-      └─ G3 实际加强板复算（待补齐工程验证）
+      └─ G3 独立加强板重构与连接复算（工程连接需确认）
 ```
 
 | 阶段 | 工程输出 | 对应 Skill |
@@ -123,11 +123,11 @@ G0 基线确认（载荷 · 约束 · 测点 · 初始刚度）
 | G1 · 筛选 | 料厚灵敏度排序、单位增重刚度收益 | [Thickness sensitivity](skills/biw-thickness-sensitivity/SKILL.md) |
 | G2 · 布局 | 密度结果、阈值面积、增重估计 | [Overlay topology](skills/biw-overlay-topology/SKILL.md) |
 | 报告 | 独立 HTML 报告、结构化结果 | [Stiffness report](skills/biw-stiffness-report/SKILL.md) |
-| G3 · 验证 | 实际加强板及连接工况复算 | 待补齐 |
+| G3 · 验证 | 独立壳板、偏置、连接候选、离散连接研究 deck | [Reinforcement patch](skills/biw-reinforcement-patch/SKILL.md) |
 
 G0–G2 工作流设有基线刚度一致性及优化收敛检查。根据 2026-12-17 的记录，叠层壳优化链路曾在 76 分钟内完成 6 轮迭代并收敛。
 
-拓扑密度分布用于生成加强设计候选方案。实际刚度提升、耐久性、制造可行性和质量收益仍须基于实际结构与连接进行独立复算验证。
+拓扑密度分布用于生成加强设计候选方案。G3 支持独立节点、法向偏置和离散 RBE2 / CBUSH 接点，并已完成 Class 5 副车架的卡片检查及 SOL 101 集成验证。项目实际接头、装配空间、质量预算与结构收益须逐案核对。
 
 ### 03 · 连接自动化建模
 
@@ -254,9 +254,10 @@ python ansa_doctor.py
 | 类别 | Skill |
 | :--- | :--- |
 | 几何与网格 | [ANSA Midsurface Mesh](skills/ansa-midsurface-mesh/SKILL.md) |
+| 白车身前处理编排 | [ANSA BIW Preprocess](skills/ansa-biw-preprocess/SKILL.md) · 实例清点、网格救援、连接集成与工程验收 |
 | 连接 | [Bolt](skills/ansa-bolt-connection/SKILL.md) · [Bushing](skills/ansa-bushing-connection/SKILL.md) · [Seam Weld](skills/ansa-seam-weld/SKILL.md) · [Spot Weld](skills/ansa-spot-weld/SKILL.md) · [Adhesive](skills/ansa-adhesive-connection/SKILL.md) |
 | 工况生成 | [BIW Stiffness Header](skills/biw-stiffness-header/SKILL.md) |
-| 优化 | [Thickness Sensitivity](skills/biw-thickness-sensitivity/SKILL.md) · [Overlay Topology](skills/biw-overlay-topology/SKILL.md) · [Optimization Workflow](skills/biw-optimization-workflow/SKILL.md) |
+| 优化 | [Thickness Sensitivity](skills/biw-thickness-sensitivity/SKILL.md) · [Overlay Topology](skills/biw-overlay-topology/SKILL.md) · [Optimization Workflow](skills/biw-optimization-workflow/SKILL.md) · [Reinforcement Patch](skills/biw-reinforcement-patch/SKILL.md) |
 | 报告 | [Stiffness Report](skills/biw-stiffness-report/SKILL.md) |
 
 ## 测试与验证
@@ -290,7 +291,8 @@ CAEWeave/
 - [x] 批量前处理与常用连接建模
 - [x] 刚度工况生成、料厚灵敏度与叠层壳拓扑优化
 - [x] 阶段检查与优化报告
-- [ ] G3 实际加强方案复算与效果对比
+- [x] G3 独立加强板重构与副车架离散接点求解验证
+- [ ] G3 整车真实连接方案及工程效果验证
 - [ ] 完整的仿真结果自动提取及方案对比
 - [ ] HyperMesh 连接器
 - [ ] 扩展其他求解器的自动执行能力

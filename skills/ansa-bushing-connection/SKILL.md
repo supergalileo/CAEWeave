@@ -90,6 +90,10 @@ Consequences:
 
 ## Workflow
 
+For a full BIW, see `../ansa-biw-preprocess/SKILL.md`. Confirm actual rubber
+before using PBUSH: a named 导套 or 螺纹衬套 may be a rigid metal insert or
+bolt interface. Unmeasured stiffness requires explicit placeholder labeling.
+
 Two stages, because `base.Open()` on a part **replaces** the model.
 
 ### Stage 1 - extract the axes

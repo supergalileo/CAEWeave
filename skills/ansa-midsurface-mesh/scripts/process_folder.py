@@ -340,7 +340,8 @@ def run(params):
         # 0 and False are meaningful for these two: they switch off a gate whose
         # default is now on. Dropping them here would silently re-enable it in
         # the worker, and the batch would run with stricter gates than asked.
-        for key in ("max_components", "require_materials"):
+        for key in ("max_components", "require_materials", "allow_debris",
+                    "name_rules", "standard_code_pattern"):
             if params.get(key) is not None:
                 p[key] = params[key]
         if out_dir:

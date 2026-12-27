@@ -344,14 +344,15 @@ def collect_baseline(plan, plan_path):
     for key in ("k_torsion", "k_bending", "f_mode1", "mass_total"):
         v = fnum(base.get(key))
         if v is not None:
-            blk["kpi"][key] = {"value": v, "source": base.get("source") or "plan.json:baseline"}
+            source = base.get("mass_source") if key == "mass_total" else base.get("source")
+            blk["kpi"][key] = {"value": v, "source": source or "plan.json:baseline." + key}
     # plan.example.json 用的是 k_t0
     if "k_torsion" not in blk["kpi"] and fnum(base.get("k_t0")) is not None:
         blk["kpi"]["k_torsion"] = {"value": fnum(base.get("k_t0")),
                                    "source": "plan.json:baseline.k_t0 (%s)" % (base.get("source") or "?")}
     case = plan.get("case") or {}
     blk["case"] = {k: case.get(k) for k in
-                   ("type", "moment_Nm", "front_mid", "measure_mode", "seats")
+                   ("type", "moment_Nm", "front_mid", "measure_mode", "seats", "arm_mm")
                    if case.get(k) is not None}
     blk["budget_kg"] = fnum(plan.get("budget_kg"))
     blk["units"] = plan.get("units")
@@ -402,7 +403,7 @@ def collect_g1(g1_dir):
         top.append({"rank": i, "pid": r.get("pid"), "t": r["_t"], "sensitivity": r["_v"],
                     "pct10": r["_pct10"], "dM": r["_dm"], "eff": r["_eff"]})
     blk.update({"status": "ok", "top": top, "count": len(rows),
-                "k0": k0, "mass_kg": mass, "key": key,
+                "k0": k0, "mass_kg": mass, "mass_basis": meta.get("mass_basis"), "key": key,
                 "source": os.path.join(g1_dir, "sens_rank.csv")})
 
     def sum_pct(n):
@@ -503,19 +504,19 @@ def build_kpi(ctx):
             cards.append({"id": key, "label": label, "value": hit["value"], "unit": unit,
                           "status": "ok", "source": hit.get("source")})
             continue
-        # 总质量的合法复用：sens_meta.json 里的 mass_kg 就是同一套 PSHELL 出来的整车质量，
-        # 不是猜测值，可以顶上，但必须把来源写清楚。
+        # 只有明确来源为求解器总质量的 G1 元数据可以补 G0 total mass。
+        # PSHELL 面积 × 厚度 × 密度不包括实体、集中质量和 NSM。
         if key == "mass_total":
             g1 = ctx.get("g1") or {}
-            if g1.get("mass_kg"):
+            if g1.get("mass_kg") and g1.get("mass_basis") == "solver_total":
                 cards.append({"id": key, "label": label, "value": g1["mass_kg"],
                               "unit": unit, "status": "ok",
-                              "source": "sens_meta.json:mass_kg（灵敏度分析用的同一模型）"})
+                              "source": "sens_meta.json:mass_kg（明确标注 solver_total）"})
                 continue
         hint = {"k_torsion": "plan.json baseline.k_t0",
                 "k_bending": "plan.json baseline.k_bending",
                 "f_mode1": "plan.json baseline.f_mode1",
-                "mass_total": "plan.json baseline.mass_total 或 sens_meta.json"}[key]
+                "mass_total": "plan.json baseline.mass_total（求解器总质量）"}[key]
         cards.append({"id": key, "label": label, "value": None, "unit": unit,
                       "status": "not_provided", "source": "补 %s 后自动出现" % hint})
     return cards

@@ -195,7 +195,7 @@ def main():
     hits, parsed = [], 0
     for path in iter_py(paths):
         try:
-            with open(path, "r", encoding="utf-8") as fh:
+            with open(path, "r", encoding="utf-8-sig") as fh:
                 tree = ast.parse(fh.read(), filename=path)
         except (SyntaxError, UnicodeDecodeError) as exc:
             hits.append({"file": path, "line": 0, "function": "", "name": "",

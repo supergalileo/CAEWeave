@@ -120,6 +120,15 @@ def main(argv=None):
 
     slk = os.path.splitext(a.sens)[0] + ".slk"
     names = names_from_slk(slk)
+    slk_used = slk if names else None
+    slk_basis = "iteration0" if names else None
+    if not names and slk.endswith(".0.slk"):
+        # 与 run_optistruct.ready_slk 保持同一回退：仅有旧命名 <job>.slk 的求解也解析，
+        # 但在 meta 里标明来源，避免把哪一轮的响应名说不清。
+        legacy = slk[:-len(".0.slk")] + ".slk"
+        names = names_from_slk(legacy)
+        if names:
+            slk_used, slk_basis = legacy, "legacy"
     if len(names) != len(blocks):
         cand = expected_names(cfg)
         if len(cand) == len(blocks):
@@ -224,7 +233,8 @@ def main(argv=None):
     print("基线刚度 K0 = %s N·m/deg" % ("%.0f" % k0 if k0 else "未读到（看 .out）"))
 
     meta = dict(sens=os.path.abspath(a.sens), csv=os.path.abspath(out), k0=k0,
-                mass_kg=total_mass,
+                mass_kg=total_mass, mass_basis="shell_geometry_estimate" if total_mass is not None else None,
+                slk=os.path.abspath(slk_used) if slk_used else None, slk_basis=slk_basis,
                 n_dv=n_dv, responses=names, comp_key=comp_key,
                 comp_sign=comp_sign,
                 cases=[c.get("label") for c in cfg.get("cases", [])])

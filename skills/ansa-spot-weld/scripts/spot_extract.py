@@ -70,9 +70,12 @@ def scan_file(path):
     deck = base.CurrentDeck()
     groups = base.CollectEntities(deck, None, "PSHELL")
     bodies = []
+    filtered_groups = []
+    no_face_groups = []
     for pr in groups:
         faces = base.CollectEntities(deck, pr, "FACE")
         if not faces:
+            no_face_groups.append({"pid": pr._id, "name": pr._name})
             continue
         try:
             bb = base.BoundBox(faces)
@@ -83,6 +86,9 @@ def scan_file(path):
             continue
         dims = [round(bb[3] - bb[0], 3), round(bb[4] - bb[1], 3), round(bb[5] - bb[2], 3)]
         if area < MIN_AREA:
+            filtered_groups.append({"pid": pr._id, "name": pr._name,
+                                    "faces": len(faces), "area": round(area, 2),
+                                    "reason": "below_min_face_area"})
             continue
         bodies.append({
             "pid": pr._id,
@@ -98,7 +104,8 @@ def scan_file(path):
             "shape": shape_of(dims),
         })
     return {"file": os.path.basename(path), "open_return": ret,
-            "pshell_groups": len(groups), "bodies": bodies}
+            "pshell_groups": len(groups), "bodies": bodies,
+            "filtered_groups": filtered_groups, "no_face_groups": no_face_groups}
 
 
 def extract(params):
@@ -150,6 +157,8 @@ def extract(params):
         "by_tag": {t: sum(1 for b in all_bodies if b.get("tag") == t)
                    for t in sorted({b.get("tag", "") for b in all_bodies})},
         "unmeasured": sum(1 for b in all_bodies if "measure_err" in b),
+        "filtered_groups": sum(len(rec["filtered_groups"]) for rec in files),
+        "no_face_groups": sum(len(rec["no_face_groups"]) for rec in files),
     }
     out = {"summary": summary, "files": files, "bodies": all_bodies,
            "spot_max_dim": SPOT_MAX_DIM, "pattern": params.get("pattern") or ""}

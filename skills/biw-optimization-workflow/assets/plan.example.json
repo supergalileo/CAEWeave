@@ -1,22 +1,25 @@
 {
   "schema": 1,
-  "project": "MODEL3_BIW",
+  "project": "EXAMPLE_BIW",
   "model": "<case>/torsion.fem",
   "units": "mm-tonne",
   "case": {
     "type": "torsion",
     "moment_Nm": 2000.0,
-    "seats": [1461249, 1461246, 1461241, 1461250],
-    "front_mid": 1461111,
+    "seats": [101, 102, 103, 104],
+    "front_mid": 105,
+    "arm_mm": 1400.0,
     "measure_mode": "master_node"
   },
   "budget_kg": 3.0,
   "target_subcase": 1,
   "baseline": {
-    "k_t0": 10111.0,
-    "source": "compliance",
-    "dof": 8583608,
-    "out_file": "<case>/out/cases/torsion.out",
+    "k_t0": null,
+    "source": null,
+    "dof": null,
+    "mass_total": null,
+    "mass_source": null,
+    "out_file": null,
     "checks": []
   },
   "stages": {

@@ -1,0 +1,23 @@
+{
+  "units": "mm-tonne",
+  "base_deck": "<frozen G0 SOL101 FEM>",
+  "overlay_deck": "<G2 overlay_topo.fem>",
+  "overlay_summary": "<G2 overlay_topo_summary.json>",
+  "density_file": "<G2 overlay_topo.dens>",
+  "iteration": 5,
+  "threshold": 0.7,
+  "budget_kg": 1.5,
+  "min_component_elements": 5,
+  "max_normal_deviation_deg": 60,
+  "parents": {
+    "10": {"material_mid": 20, "thickness_mm": 0.8, "side": 1, "gap_mm": 0.0}
+  },
+  "joint_model": {
+    "type": "rigid_points",
+    "assumption": "Illustrative rigid-point idealisation; review actual joint process and sites before build",
+    "min_spacing_mm": 20.0,
+    "edge_clearance_mm": 5.0,
+    "max_reach_mm": 50.0,
+    "sites_by_component": {}
+  }
+}

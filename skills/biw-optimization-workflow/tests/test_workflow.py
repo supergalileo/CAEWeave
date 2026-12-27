@@ -61,6 +61,7 @@ def run(fn, argv):
 
 OUT_COMPLIANCE = """\
   Total # of Degrees of Freedom        :   8583608
+ Volume                              =  1.23456E+07   Mass     =  3.93900E-01
  Subcase   Compliance     Epsilon
        1  3.452497E+03 -3.228330E-10
 """
@@ -92,6 +93,7 @@ def init_plan(tmp, plan=None):
                                  "--moment", "2000",
                                  "--seats", "11,12,13,14",
                                  "--front-mid", "15",
+                                 "--arm-mm", "2000",
                                  "--budget-kg", "3.0"])
     return pl, path, rc, err
 
@@ -125,6 +127,8 @@ def test_baseline(tmp):
           p["baseline"]["k_t0"])
     check("来源记为 compliance", p["baseline"]["source"] == "compliance")
     check("DOF 一并记下", p["baseline"]["dof"] == 8583608, p["baseline"]["dof"])
+    check("完整求解器质量由 t 换成 kg", abs(p["baseline"]["mass_total"] - 393.9) < 1e-6,
+          p["baseline"].get("mass_total"))
 
     pl2, path2, _rc2, _e2 = init_plan(tmp, None) if False else (pl, Path(tmp) / "plan2.json", 0, None)
     run(pl.main, ["init", "--out", str(path2), "--model", str(Path(tmp) / "B.nas"),
@@ -140,6 +144,9 @@ def test_baseline(tmp):
     bad.write_text("no results here\n", encoding="utf-8")
     rc4, _o4, err4 = run(pl.main, ["baseline", "--plan", str(path2), "--out-file", str(bad)])
     check("读不到 K 时报错", rc4 is None and "没读到" in (err4 or ""), err4)
+    bad.write_text("unrelated table\n1 123.0 1.0\n", encoding="utf-8")
+    rc5, _, err5 = run(pl.main, ["baseline", "--plan", str(path), "--out-file", str(bad)])
+    check("不从无表头的数值行猜 compliance", rc5 is None and "没读到" in (err5 or ""), err5)
 
 
 def test_candidates(tmp):
@@ -197,6 +204,13 @@ def test_overlay_config(tmp):
     p = json.loads(path.read_text(encoding="utf-8"))
     check("plan 记下 G2 config", p["stages"]["g2"]["status"] == "config_ready"
           and p["stages"]["g2"]["config"].endswith("overlay.json"), p["stages"]["g2"])
+    rc2, _, err2 = run(pl.main, ["overlay-config", "--plan", str(path), "--out-config", str(occ),
+                                  "--pids", "10"])
+    subset = json.loads(occ.read_text(encoding="utf-8"))
+    check("允许 G1 已复核的设计域子集", rc2 == 0 and subset["pids"] == [10], err2)
+    rc3, _, err3 = run(pl.main, ["overlay-config", "--plan", str(path), "--out-config", str(occ),
+                                  "--pids", "999"])
+    check("拒绝未经 G1 选择的子集", rc3 is None and "子集" in err3, err3)
 
 
 def test_gate_and_report(tmp):
@@ -323,13 +337,25 @@ def test_check_config(tmp):
 
     # DSA config：正确的一份
     good = dict(model=str(Path(tmp) / "BIW.nas"), cases=[dict(
-        type="torsion", fix={"nodes": [13, 14], "dof": "123456"},
+        type="torsion", fix=[{"nodes": [13, 14], "dof": "123456"},
+                             {"nodes": [15], "dof": "3"}], arm_mm=2000.0,
         load=[{"node": 11, "fz": -1000.0}, {"node": 12, "fz": 1000.0}],
         measure={"fl": 11, "fr": 12, "rl": 13, "rr": 14})])
     g = Path(tmp) / "dsa_good.json"
     g.write_text(json.dumps(good), encoding="utf-8")
     rc, out, err = run(pl.main, ["check-config", "--plan", str(path), "--dsa-config", str(g)])
     check("同序座点的 DSA config 通过", rc == 0, (rc, out, err))
+
+    for label, change in (
+        ("缺前中点约束", {"fix": [{"nodes": [13, 14], "dof": "123456"}]}),
+        ("力臂有误", {"arm_mm": 1800.0}),
+        ("实际加载扭矩有误", {"load": [{"node": 11, "fz": -950.0}, {"node": 12, "fz": 950.0}]}),
+    ):
+        changed = json.loads(json.dumps(good))
+        changed["cases"][0].update(change)
+        g.write_text(json.dumps(changed), encoding="utf-8")
+        rc, out, err = run(pl.main, ["check-config", "--plan", str(path), "--dsa-config", str(g)])
+        check(label + "被拒", rc == 1, (out, err))
 
     # 左右对调 —— 1% 的 K 门禁抓不到，这里必须抓
     flipped = json.loads(json.dumps(good))
@@ -379,6 +405,18 @@ def test_check_config(tmp):
     rc, out, _e = run(pl.main, ["check-config", "--plan", str(path), "--overlay-config", str(d)])
     check("overlay 引入非候选 PID 被拒", rc == 1 and "候选之外" in out, out)
 
+    for label, change in (
+        ("overlay 换模型", {"model": "other.fem"}),
+        ("overlay 换工况", {"target_subcase": 2}),
+        ("overlay 缺预算", {"budget": {}}),
+        ("overlay 偷换体积约束", {"budget": {"mass_kg_target": 3.0, "volume_fraction": 0.1}}),
+    ):
+        changed = json.loads(occ.read_text(encoding="utf-8"))
+        changed.update(change)
+        d.write_text(json.dumps(changed), encoding="utf-8")
+        rc, out, err = run(pl.main, ["check-config", "--plan", str(path), "--overlay-config", str(d)])
+        check(label + "被拒", rc == 1, (out, err))
+
     # 两份都不给 → 报错，不能静默通过
     rc, _o, err = run(pl.main, ["check-config", "--plan", str(path)])
     check("两份 config 都不给时报错", rc is None and "至少要给" in (err or ""), err)
@@ -427,6 +465,18 @@ def test_g2_done_guards(tmp):
     pp = json.loads(path.read_text(encoding="utf-8"))
     check("K 不变但体积分数在跳 → 未收敛", rc4 == 1 and pp["stages"]["g2"]["converged"] is False,
           pp["stages"]["g2"])
+
+    earlier = [dict(iter=1, volfrac=0.10, K_Nm_per_deg=1000.0),
+               dict(iter=2, volfrac=0.10, K_Nm_per_deg=1000.0),
+               dict(iter=3, volfrac=None, K_Nm_per_deg=1200.0)]
+    p4.write_text(json.dumps({"iteration": 3, "history": earlier}), encoding="utf-8")
+    rc5, _, err5 = run(pl.main, ["g2-done", "--plan", str(path), "--post", str(p4)])
+    check("不能跳过最后一轮缺失的体积分数", rc5 is None and "实际末两轮" in err5, err5)
+    missing_k = [dict(iter=i, volfrac=0.10, K_Nm_per_deg=1000.0) for i in range(1, 4)]
+    missing_k.append(dict(iter=4, volfrac=0.10, K_Nm_per_deg=None))
+    p4.write_text(json.dumps({"iteration": 4, "history": missing_k}), encoding="utf-8")
+    rc6, _, err6 = run(pl.main, ["g2-done", "--plan", str(path), "--post", str(p4)])
+    check("不能跳过最后一轮缺失的刚度", rc6 is None and "实际末两轮" in err6, err6)
 
 
 def test_g1_requires_baseline_check(tmp):

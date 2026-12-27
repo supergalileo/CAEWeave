@@ -15,10 +15,29 @@ rewriting it would falsify that record.
 from __future__ import annotations
 
 import re
+import subprocess
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+def repository_files():
+    """Tracked and non-ignored candidate files, excluding local-only run artifacts."""
+    try:
+        result = subprocess.run(["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
+                                cwd=ROOT, capture_output=True, check=True)
+    except (OSError, subprocess.CalledProcessError):
+        # Source exports may lack .git; scope the same check to source directories.
+        result_paths = list(ROOT.glob("*.py")) + list(ROOT.glob("*.md"))
+        for directory in ("skills", "tests", "tools", "docs", "benchmarks", "showcase"):
+            result_paths.extend((ROOT / directory).rglob("*"))
+        return {p.relative_to(ROOT).as_posix() for p in result_paths if p.is_file()
+                and not {"out", "work", "__pycache__"}.intersection(p.relative_to(ROOT).parts)}
+    return {p.decode("utf-8") for p in result.stdout.split(b"\0") if p}
+
+
+REPOSITORY_FILES = repository_files()
 # `X:\` / `X:/`, and the MSYS form `/c/Users/...`
 ABS = re.compile(r"(?:^|[^A-Za-z0-9_])[A-Za-z]:[\\/]|/c/[A-Za-z]")
 # Lines that legitimately describe a Windows shape rather than a real path.
@@ -34,6 +53,7 @@ TARGETS = (
     + [str(p.relative_to(ROOT)) for p in sorted((ROOT / "docs").glob("*.md"))]
     + [str(p.relative_to(ROOT)) for p in sorted((ROOT / "benchmarks").glob("*.md"))]
 )
+TARGETS = [p for p in TARGETS if p.replace("\\", "/") in REPOSITORY_FILES]
 
 # Python sources are checked too: an example in a docstring is copied as often
 # as one in a README. Skipped: this file (it contains the patterns on purpose),
@@ -89,8 +109,10 @@ def main() -> int:
     check("CHANGELOG is excluded on purpose", "CHANGELOG.md" not in TARGETS)
 
     py_hits = []
-    for p in sorted(ROOT.rglob("*.py")):
-        rel = str(p.relative_to(ROOT)).replace("\\", "/")
+    for rel in sorted(p for p in REPOSITORY_FILES if p.endswith(".py")):
+        p = ROOT / rel
+        if not p.is_file():
+            continue
         if rel in PY_SKIP or any(x in p.parts for x in
                                  (".venv", "work", "_backup", "__pycache__")):
             continue

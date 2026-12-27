@@ -1,7 +1,7 @@
 # HANDOFF — 接手 CAEWeave 前先读这里
 
 > 给下一个会话（人或 agent）的交接说明。目标：读这一份 + 三个文件，5 分钟内能改代码、能判断改动是否安全。
-> 最后更新：2026-12-19（以 `CHANGELOG.md` 顶部一节为准）
+> 最后更新：2026-12-26（以 `CHANGELOG.md` 顶部一节为准）
 >
 > 命名：项目 2026-12-12 起叫 **CAEWeave**（智能 CAE 工作流自动化工具集）。
 > **ANSA MCP** 降为「ANSA 连接器」的名字，模块名 `ansa_mcp_server.py`、22 个工具名、
@@ -13,7 +13,7 @@
 | 项 | 值 |
 |---|---|
 | 最新提交 | `git log -1` 为准；推送后 CI 五个 job（Linux 3.10/3.11/3.13 × mcp1、3.11 × mcp2、Windows 3.11）应为绿 |
-| 技能 | 十一个：中面网格 / 螺栓 / 焊缝 / 焊点 ACM / 胶粘 adhesive / 衬套 / **刚度·模态工况头文件 VTD-DS-071** / **料厚灵敏度 DSA** / **叠层壳拓扑优化** / **流程编排** / **刚度优化报告 HTML**（后五个不吃 ANSA） |
+| 技能 | 13 个：整车前处理编排 / 中面网格 / 螺栓 / 焊缝 / 焊点 ACM / 胶粘 adhesive / 衬套 / 刚度与模态工况 / 料厚灵敏度 / 叠层壳拓扑 / 流程编排 / G3 加强板重构 / 刚度优化报告 HTML（后六个不依赖 ANSA） |
 | 今天做完（12-07） | 修完 6.0 的四项：拆分多实例丢几何、`seam_final` 不导出 deck、遮蔽无自检（新增 `tools/check_shadowing.py` + CI）、`parallel_batch --reset`。拆分修复经 ANSA 24.1.2 实测（双位置文件 2 PSHELL / 12 面 / bbox 160 mm）。**第二轮全量审查又修六处**：`ANSA_HOME` 自动发现（连同 doctor 扫盘 + 认配置）、导出/保存回读字节数、`ansa_shutdown` 从未优雅退出（`session` 未注入）、`ansa_open` 对 CAD/`.ansa` 的 `merge` 假承诺（实为整库替换，现需 `confirm`）、空模型 `verify` 报 `pass`、ANSA 崩溃只说「连不上」。**第三轮（12-08）**：`attach` 连错端口会掐掉在用的会话、自动启动无提示、`get_entity_values` 查不到就抛 traceback（改完还返回过空结果）、`mesh` 空操作报 ok、docstring 的 `NODE` 应为 `GRID` |
 | 上一次实测工作区 | `<workdir>/hm/BIW_run_20261205/`（BIW 553）、`<workdir>/hm/class5_run_20261206/`（副车架，含 README）—— 本机已清，需要时重新生成 |
 | 12-09 补 | 体积门（`volume_geom.py` / `volume_check.py` / `make_summary.py --geom`）、`--target` 目标尺寸参数、连接侧四处修复；本机 `~/.workbuddy/skills/` 的三个 skill 已整体换成仓库 HEAD，**别再用绝对路径 exec 旧副本**（见 §7） |
@@ -29,11 +29,13 @@
 
 class5 真实算例的代码修复、复测结果和工程边界见 [docs/class5-retrospective-2026-12-26.md](docs/class5-retrospective-2026-12-26.md)。逐件网格和紧固件提取使用 `split_step.py --separate-instances`；刚性焊缝裸装配导出后可用 `seam_solver_prep.py` 做依赖和狭长三角形预检，明确刚性假设后生成新 deck。注意保留首次失败的求解记录和未实现连接诊断，临时预设与截图文件均应隔离并验证。
 
+本轮新增 `ansa-biw-preprocess` 进行实例清点及整车连接/网格编排，新增 `biw-reinforcement-patch` 进行独立壳板、偏置、连接候选及离散接点研究；G3 已在 Class 5 上完成两种连接表示的求解器集成测试。DSA 兼容 `.0.slk` 和 `.slk`，提前终止主流程已加入回归测试。真实模型、未审批披露的案例素材以及项目专用实施计划均保留在本地。
+
 ## 1. 先读三个文件
 
 | 顺序 | 文件 | 为什么 |
 |---|---|---|
-| 1 | `README.md` | 项目是什么、22 个工具、11 个 skill、已知限制 |
+| 1 | `README.md` | 项目是什么、22 个工具、13 个 skill、已知限制 |
 | 2 | `CHANGELOG.md` 顶部 3 节 | 最近改了什么、为什么，含负结果 |
 | 3 | `tests/README.md` | 哪些测试能随手跑、哪些要占 license |
 
@@ -100,7 +102,7 @@ ansa_iap.py            IAP 协议层（官方参考实现有 3 个 bug，这里�
 ansa_ledger.py         operation_id 幂等台账（success/pending/unknown/partial/failed）
 ansa_checks.py         快照 / 差异 / 结构自检的注入脚本
 ansa_doctor.py         安装诊断：找 ANSA、校验 mcp.json、打印可粘贴片段
-skills/                十一个技能；ansa-midsurface-mesh 最大，焊点/胶粘是 12-05 新增，
+skills/                十三个技能；ansa-midsurface-mesh 最大，焊点/胶粘是 12-05 新增，
                        biw-thickness-sensitivity（12-10）、biw-stiffness-header（12-12）、
                        biw-overlay-topology / biw-optimization-workflow（12-12）、
                        biw-stiffness-report（12-13）纯求解器侧或纯离线，不依赖 ANSA

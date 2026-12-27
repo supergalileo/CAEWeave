@@ -53,6 +53,9 @@ def main():
         ("焊缝_左纵梁", "weld_seam"),
         ("焊点_尾门", "weld_spot"),
         ("螺母M6", "fastener"),
+        ("六角法兰焊接螺母", "fastener"),
+        ("焊接板", "sheet"),
+        ("后三角窗玻璃立柱", "sheet"),
         ("垫圈", "fastener"),
         ("前风挡玻璃", "glass"),
         ("密封条", "nonmetal"),
@@ -72,11 +75,13 @@ def main():
     check("密封条 stays non-metal (no 胶 in it)",
           ss.name_kind("密封条") == "nonmetal")
 
-    print("\nname_class - solid names, weld-all beats everything")
+    print("\nname_class - solid names and specific connection/structure names")
     check("all weld names -> weld_seam",
           ss.name_class(["焊缝", "焊道"])[0] == "weld_seam")
     check("mixed names with a bolt -> bolt",
           ss.name_class(["10#板", "螺栓M8"])[0] == "bolt")
+    check("weld nut remains hardware", ss.name_class(["WELD NUT"])[0] == "fastener")
+    check("welded panel remains sheet candidate", ss.name_class(["WELDED PANEL"])[0] == "sheet")
     check("adhesive solid name -> adhesive",
           ss.name_class(["胶接连接参考源_SHELL52"])[0] == "adhesive")
     check("no names -> no verdict", ss.name_class([])[0] is None)

@@ -748,12 +748,19 @@ def name_kind(name):
         return ""
     for words, cls in ((BOLT_WORDS, "bolt"), (BUSHING_WORDS, "bushing"),
                        (ADHESIVE_WORDS, "adhesive"), (SOLID_WORDS, "solid"),
-                       (SEAM_WORDS, "weld_seam"),
-                       (WELD_WORDS, "weld_spot"), (FASTENER_WORDS, "fastener"),
-                       (GLASS_WORDS, "glass"), (NONMETAL_WORDS, "nonmetal")):
+                       (FASTENER_WORDS, "fastener"), (SEAM_WORDS, "weld_seam")):
         for w in words:
             if w in blob:
                 return cls
+    # Structural target names may describe their location or manufacture.
+    if ("焊接板" in blob or "welded panel" in blob
+            or (any(w in blob for w in GLASS_WORDS)
+                and any(w in blob for w in ("立柱", "托架", "支架", "pillar", "bracket")))):
+        return "sheet"
+    for words, cls in ((WELD_WORDS, "weld_spot"), (GLASS_WORDS, "glass"),
+                       (NONMETAL_WORDS, "nonmetal")):
+        if any(w in blob for w in words):
+            return cls
     return ""
 
 
@@ -831,18 +838,21 @@ def name_class(names):
     if not names:
         return None, None
     blob = " ".join(names).lower()
-    weld = [n for n in names if any(w in n.lower() for w in WELD_NAME)]
-    if weld and len(weld) == len(names):
-        return "weld_seam", "实体名称为「%s」" % "/".join(sorted(set(weld))[:3])
     for words, cls, label in ((BOLT_NAME, "bolt", "螺栓"),
                               (BUSHING_NAME, "bushing", "衬套"),
                               (ADHESIVE_NAME, "adhesive", "粘胶"),
                               (SOLID_NAME, "solid", "需实体网格"),
-                              (FASTENER_NAME, "fastener", "紧固件"),
-                              (NONMETAL_NAME, "nonmetal", "非金属件")):
+                              (FASTENER_NAME, "fastener", "紧固件")):
         hit = [n for n in names if any(w in n.lower() for w in words)]
         if hit:
             return cls, "实体名称「%s」→ %s" % (hit[0], label)
+    weld = [n for n in names if any(w in n.lower() for w in WELD_NAME)
+            and name_kind(n) != "sheet"]
+    if weld and len(weld) == len(names):
+        return "weld_seam", "实体名称为「%s」" % "/".join(sorted(set(weld))[:3])
+    nonmetal = [n for n in names if any(w in n.lower() for w in NONMETAL_NAME)]
+    if nonmetal:
+        return "nonmetal", "实体名称「%s」→ 非金属件" % nonmetal[0]
     if any(w in blob for w in SHEET_NAME):
         return "sheet", "实体名称「%s」" % names[0]
     return None, None

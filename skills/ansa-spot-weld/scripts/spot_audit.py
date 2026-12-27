@@ -145,12 +145,14 @@ def main(argv=None):
     ap.add_argument("--radius", type=float, default=4.0)
     ap.add_argument("--out", default="")
     ap.add_argument("--kinds", default="spot", help="comma list, default spot only")
+    ap.add_argument("--tag", default="", help="restrict to a reference family, e.g. WELD")
     a = ap.parse_args(argv)
 
     with open(a.conn, encoding="utf-8") as fh:
         data = json.load(fh)
     kinds = {k.strip() for k in a.kinds.split(",") if k.strip()}
-    spots = [b for b in data["bodies"] if b.get("shape") in kinds and "center" in b]
+    candidates = [b for b in data["bodies"] if b.get("shape") in kinds and "center" in b]
+    spots = [b for b in candidates if not a.tag or (b.get("tag") or "").upper() == a.tag.upper()]
 
     grid = Grid(a.radius)
     parts = load_decks(a.nas_dir, grid)
@@ -176,6 +178,8 @@ def main(argv=None):
     summary = {
         "parts_loaded": len(parts),
         "spots": len(spots),
+        "tag_filter": a.tag or None,
+        "excluded_other_tags": len(candidates) - len(spots),
         "radius": a.radius,
         "by_layer_count": dict(sorted(dist.items())),
         "by_verdict": dict(by_verdict),

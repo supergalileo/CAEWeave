@@ -320,13 +320,11 @@ def main():
     if materials and not os.path.isfile(materials):
         print("material map not found: %s" % materials)
         return 2
-    # A mistyped mesh-params path is otherwise silent: process_part guards with
-    # isfile() and falls back to the ANSA defaults, so the run "succeeds" with a
-    # target length nobody asked for.
+    # Explicit project presets must exist before workers are launched.
     for _label, _p in (("--mpar", mpar), ("--qual", qual)):
         if _p and not os.path.isfile(_p):
-            print("WARNING: %s not found: %s - workers will use ANSA defaults"
-                  % (_label, _p))
+            print("ERROR: %s not found: %s" % (_label, _p))
+            return 2
     ansa_bat = os.path.abspath(args.ansa_bat) if args.ansa_bat else ""
     if not ansa_bat or not os.path.isfile(ansa_bat):
         print(ansa_bat and "ansa64.bat not found: %s" % ansa_bat

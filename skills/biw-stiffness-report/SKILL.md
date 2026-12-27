@@ -1,7 +1,8 @@
 ---
 name: biw-stiffness-report
 description: 把前处理四张交付表与 OptiStruct 优化产物汇总成一份可追溯的单文件 HTML 报告——前处理覆盖、质检门禁、G0 基线、G1 料厚灵敏度 Top-N、G2 叠层拓扑阈值扫描，每个数字都带来源文件与时间戳。当用户要"生成刚度优化报告""出一份 HTML 汇报""把这些结果整理成看板""上评审会要用的材料""汇总灵敏度/拓扑结果"，或跑完 biw-optimization-workflow 想把 G0/G1/G2 结果落成文档时使用。纯离线、不依赖 ANSA、不解析原始 .out/.sens/.dens、不生成 PPTX。**只在结果已经存在、要成文时用**——要建工况用 biw-stiffness-header，要跑灵敏度/拓扑用另两个技能，本技能不求解。
-agent_created: true
+metadata:
+  agent_created: true
 ---
 
 # BIW 刚度优化报告（HTML）
@@ -50,6 +51,11 @@ HTML 一次做好能复用五年。要上会再从 `report_context.json` 生成 
 ## 刻意不解析 `.out` / `.f06`
 
 G0 基线指标目前**只认 `plan.json` 里已经算好、带 source 的标量**，不用解析器从 `.out` 里抠。
+
+整车总质量优先取 `plan.json:baseline.mass_total`（kg，附 `mass_source`），由编排层读取
+OptiStruct 静力 `.out` 的 Volume/Mass 行并转换。G1 `sens_meta.mass_kg` 来自壳面积×厚度×密度
+时标 `mass_basis: shell_geometry_estimate`，不能用于总质量 KPI，因为它可能缺少实体、集中质量和 NSM。
+仅在 G1 元数据明确为 `solver_total` 时允许复用；历史无来源或壳估算均保留为待补总质量。
 
 原因：没有真实样本时写出来的解析器，会在三个地方静默出错——`SUBCASE` 编号漂移、
 单位制（N-mm-tonne vs N-m-kg）、干模态是否含前 6 阶刚体模态。错了报告本身看不出来，

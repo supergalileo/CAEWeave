@@ -30,6 +30,15 @@ list) or, worse, succeeds and turns a bolt into a 0.8 mm shell panel.
 
 ## Classify before meshing: one folder per family
 
+For a full mixed BIW assembly, start with `../ansa-biw-preprocess/SKILL.md`.
+If the delivery has an authoritative CATIA instance index, use its inventory
+and assembly transforms before staging mesh candidates. A named/size-based
+`hardware` or `not_sheet_metal` result is a routing decision: a welded stud,
+rigid insert, casting or small reinforcement can still be required in the
+assembled FE model. Keep its disposition and interface dependencies in the
+assembly ledger. Explicit mpar/qual paths must exist; a missing supplied preset
+now fails before opening CAD or launching workers.
+
 `split_step.py` writes every product into its own class folder, and **only
 `01_sheet` is fed to the mesh pipeline**:
 

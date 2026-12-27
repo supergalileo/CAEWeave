@@ -271,7 +271,7 @@ def emit_case_cards(cfg, grid_ids, rid, lines, torsion_C, mode):
             raise SystemExit("未知工况类型 %s" % t)
 
     # 约束：只在 mass 目标模式下给。下界必须落在 8 字符字段内且带小数点。
-    # KTOR(N·m/deg) 与 KBEND(N/mm) 单位不同、量级差几个数量级，**不能共用一个下限**：
+    # 原始 KTOR(N·mm/rad) 与 KBEND(N/mm) 单位不同、量级差几个数量级，不能共用下限：
     # 多工况时每个工况的下界从 constraints.lower_by_case.<LABEL> 取，缺一个就报错。
     dcon = []
     if mode == "mass":
@@ -339,8 +339,8 @@ def build(cfg, out, force=False):
             raise SystemExit("扭转工况的力矩为 0（检查 load 方向与节点 y/z 坐标）")
         torsion_C = torque * float(tors["arm_mm"])
         # 符号自检：位移方向≈与所加力同号，所以 sign(FR−FL) ≈ sign(fz_fr − fz_fl)。
-        # 配反了 K 会算成负数（.sens 里一整块负值），parse_sens 虽然会自动取正，
-        # 但那是在"猜"，这里先提醒一句更省事。
+        # 配反了 K 的符号可能错误。先提醒检查坐标、力的方向和测点顺序；
+        # parse_sens 只按响应名或显式配置处理灵敏度符号。
         meas = tors.get("measure", {})
         fz = {int(ld["node"]): float(ld.get("fz", 0.0)) for ld in tors["load"]}
         fl, fr = int(meas.get("fl", 0)), int(meas.get("fr", 0))

@@ -1,7 +1,8 @@
 ---
 name: biw-overlay-topology
 description: 用「叠层壳」设计域做白车身刚度拓扑优化——把候选钣金件复制一层（共用原节点、新单元号、独立 PSHELL，T0=0），在 OptiStruct SOL 200 下按体积分数约束最小化柔度，找出最值得增加加强板的区域。当用户要做"附加材料拓扑优化""叠层拓扑""加强板位置优化""Overlay Shell Topology""Reinforcement Layout Optimization""哪块地板该加强""扭转刚度提升该加在哪"，或给出 BIW deck 要求做拓扑/加强板布局优化时使用。纯求解器侧，不依赖 ANSA。**前置条件：deck 里已有 SUBCASE/SPC/LOAD**——裸模型先走 biw-stiffness-header；只比较各件料厚收益走 biw-thickness-sensitivity。
-agent_created: true
+metadata:
+  agent_created: true
 ---
 
 # 叠层壳拓扑优化（Overlay Shell Topology，OptiStruct）
@@ -147,6 +148,8 @@ K 曲线与增幅。阈值只是**看布局用的透镜**，不是保留标准�
 按密度阈值勾出轮廓 → 画加强板 → **加厚度方向偏置 + 真实焊点/胶接** → 重算 K。
 这一步不做，前面的 K 增幅就不能当结论。
 
+使用 [`biw-reinforcement-patch`](../biw-reinforcement-patch/SKILL.md) 从冻结的源模型和密度场生成独立壳板、偏置与候选接点。实际连接方式、装配空间与 R1 静力由 G3 负责验证。
+
 ## 卡片要点（都是实测踩出来的）
 
 | 现象 | 原因 | 正确写法 |
@@ -183,7 +186,7 @@ K 曲线与增幅。阈值只是**看布局用的透镜**，不是保留标准�
 
 ### 选域的默认偏差（`nz_min`）
 
-`region.nz_min` **不写时不滤（代码默认 0.0）**，`config.example.json` 的示例里给的是 0.5；
+`region.nz_min` **不写时不滤（代码与扭转示例默认 0.0）**；
 一旦写了非零值，且只在 `|y| < rocker_y`（默认 550 mm）的中央区生效：
 地板区只保留**水平板**，竖直板被滤掉。
 

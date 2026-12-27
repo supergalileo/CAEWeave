@@ -57,6 +57,12 @@ invent a second plate.
 
 ## Workflow
 
+In a full BIW, first apply `../ansa-biw-preprocess/SKILL.md`. Use assembly
+instance placement for the axes and retain one identity per installed bolt or
+stud. Weld nuts/washers may support an existing interface without adding
+their own independent rigid joint. Check dependencies against previously
+realized welds and other attachments before accepting the cumulative model.
+
 Two stages, because `base.Open()` on a CATPart **replaces** the model.
 
 ### Stage 1 — extract the axes

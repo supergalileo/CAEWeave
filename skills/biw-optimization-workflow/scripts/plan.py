@@ -31,10 +31,10 @@ import sys
 SCHEMA = 1
 DEG_PER_RAD = math.pi / 180.0
 
-COMPLIANCE_RE = re.compile(r"Subcase\s+Compliance\s+Epsilon\s*\n\s*\d+\s+([-+0-9.Ee]+)")
-COMPLIANCE_ANY = re.compile(r"^\s*1\s+([-+0-9.Ee]+)\s+[-+0-9.Ee]+\s*$", re.M)
+COMPLIANCE_RE = re.compile(r"Subcase\s+Compliance\s+Epsilon\s*\n\s*1\s+([-+0-9.Ee]+)")
 KTOR_RE = re.compile(r"EQATN\s+(?:(?:NEG)?)KTOR\s+\d+\s+--\s+--\s+([-+0-9.Ee]+)")
 DOF_RE = re.compile(r"Total # of Degrees of Freedom\s*:\s*([0-9]+)")
+MASS_RE = re.compile(r"^\s*Volume\s*=\s*[-+0-9.Ee]+\s+Mass\s*=\s*([-+0-9.Ee]+)", re.M)
 
 
 def die(msg):
@@ -92,8 +92,14 @@ def git_rev():
 
 def cmd_init(a):
     seats = [int(x) for x in a.seats.split(",") if x.strip()]
-    if len(seats) != 4:
-        die("--seats 需要 4 个节点号（前左,前右,后左,后右）")
+    if len(seats) != 4 or len(set(seats)) != 4:
+        die("--seats 需要 4 个不同节点号（前左,前右,后左,后右）")
+    if a.front_mid in seats:
+        die("前中点须独立于四个座点")
+    if not all(math.isfinite(v) and v > 0 for v in (a.moment, a.budget_kg)):
+        die("扭矩和质量预算必须为有限正数")
+    if a.arm_mm is not None and not (math.isfinite(a.arm_mm) and a.arm_mm > 0):
+        die("--arm-mm 必须为有限正数")
     plan = dict(
         schema=SCHEMA, project=a.project, model=os.path.abspath(a.model),
         units="mm-tonne",
@@ -105,6 +111,8 @@ def cmd_init(a):
         provenance=dict(created=datetime.datetime.now().isoformat(timespec="seconds"),
                         git=git_rev(), solver=a.solver),
     )
+    if a.arm_mm is not None:
+        plan["case"]["arm_mm"] = a.arm_mm
     save_plan(a.out, plan)
     print("plan -> %s" % a.out)
     print("口径：扭矩 %.1f N·m，座点 %s，预算 %.2f kg" % (float(a.moment), seats, float(a.budget_kg)))
@@ -116,13 +124,10 @@ def cmd_baseline(a):
     txt = open(a.out_file, errors="replace").read()
     t_nmm = plan["case"]["moment_Nm"] * 1e3
     comp = COMPLIANCE_RE.search(txt)
-    if not comp:
-        cand = [float(x) for x in COMPLIANCE_ANY.findall(txt)]
-        comp_v = cand[-1] if cand else None
-    else:
-        comp_v = float(comp.group(1))
+    comp_v = float(comp.group(1)) if comp else None
     ktor = KTOR_RE.search(txt)
     dof = DOF_RE.search(txt)
+    mass = MASS_RE.search(txt)
 
     k_comp = k_from_compliance(comp_v, t_nmm) if comp_v else None
     k_ktor = k_from_ktor(float(ktor.group(1))) if ktor else None
@@ -136,9 +141,12 @@ def cmd_baseline(a):
     if k is None:
         die("要求 k_source=%s，但 .out 里没有对应数值" % src)
 
-    plan["baseline"].update(k_t0=round(k, 2), source=src,
+    plan["baseline"].update(k_t0=round(k, 2), source=src, conflict=False,
                             dof=int(dof.group(1)) if dof else None,
                             out_file=os.path.abspath(a.out_file))
+    mass_kg = float(mass.group(1)) * 1000.0 if mass else None
+    plan["baseline"].update(mass_total=mass_kg,
+                            mass_source="OptiStruct .out: Volume / Mass (t → kg)" if mass else None)
     checks = []
     if k_comp and k_ktor:
         diff = abs(k_comp - k_ktor) / max(k_comp, k_ktor)
@@ -171,6 +179,8 @@ def cmd_candidates(a):
     # 而最重要的一步根本没执行。
     k0 = meta.get("k0")
     base = plan["baseline"].get("k_t0")
+    if plan["baseline"].get("conflict"):
+        die("G0 基线存在冲突：先修复并重新读入基线")
     unverified, checked = [], False
     if k0 is None:
         unverified.append("sens_meta.json 没有 k0（parse_sens 没从 .out 读到 RETAINED RESPONSES）")
@@ -232,13 +242,17 @@ def cmd_overlay_config(a):
     g1 = plan["stages"].get("g1") or {}
     if g1.get("status") != "done" or not g1.get("candidates"):
         die("G1 还没选完候选件：先跑 plan.py candidates")
+    candidates = [c["pid"] for c in g1["candidates"]]
+    pids = [int(x) for x in a.pids.split(",")] if a.pids else candidates
+    if not pids or len(pids) != len(set(pids)) or not set(pids) <= set(candidates):
+        die("--pids 必须是 G1 候选件的非空、不重复子集")
     cfg = dict(
         model=plan["model"], out=a.out_config.replace(".json", "_topo.fem"),
         units=plan["units"], moment_Nm=plan["case"]["moment_Nm"],
         target_subcase=plan.get("target_subcase", 1), mode=a.mode,
         overlay_thickness=float(a.thickness), mindim=float(a.mindim),
         first_overlay_pid=9001, selection="pids",
-        pids=[c["pid"] for c in g1["candidates"]],
+        pids=pids,
         budget=dict(mode="volume", mass_kg_target=float(plan["budget_kg"])),
     )
     json.dump(cfg, open(a.out_config, "w", encoding="utf-8"), indent=2, ensure_ascii=False)
@@ -266,12 +280,13 @@ def cmd_g2_done(a):
     if a.tol <= 0:
         die("--tol 必须为正")
 
-    post, hist = {}, []
+    post, raw_hist, hist = {}, [], []
     if a.post:
         if not os.path.exists(a.post):
             die("postprocess json 不存在：%s" % a.post)
         post = json.load(open(a.post, encoding="utf-8"))
-        hist = [r for r in (post.get("history") or []) if r.get("K_Nm_per_deg")]
+        raw_hist = post.get("history") or []
+        hist = [r for r in raw_hist if r.get("K_Nm_per_deg")]
 
     why, converged = [], None
     if a.converged == "auto":
@@ -288,11 +303,17 @@ def cmd_g2_done(a):
                 "postprocess 的 --out 没给、或 .out 里没有 VOLFRACTION 行都会这样。"
                 "补跑后重来，或显式 --converged yes/no" % (len(both), len(hist)))
         prev, last = both[-2], both[-1]
+        if [prev, last] != raw_hist[-2:]:
+            die("实际末两轮缺刚度或体积分数：不能用更早轮次判定收敛")
         gap = (last.get("iter") or 0) - (prev.get("iter") or 0)
         if gap != 1:
             die("末两轮迭代号不连续（%s → %s）：history 缺轮，收敛判据不可信。"
                 "确认 postprocess 读的是完整 .out" % (prev.get("iter"), last.get("iter")))
         kp, kl = prev["K_Nm_per_deg"], last["K_Nm_per_deg"]
+        if not all(math.isfinite(k) and k > 0 for k in (kp, kl)):
+            die("末两轮刚度必须为有限正数")
+        if not all(math.isfinite(v) and 0 <= v <= 1 for v in (prev["volfrac"], last["volfrac"])):
+            die("末两轮体积分数须在 [0,1] 范围内")
         dk = abs(kl / kp - 1.0) if kp else float("inf")
         dv = abs(last["volfrac"] - prev["volfrac"])
         converged = (dk <= a.tol and dv <= a.tol)
@@ -358,8 +379,8 @@ def cmd_check_config(a):
             problems.append("DSA config 的 model=%r 与 plan 的 %r 不是同一文件"
                             % (cfg.get("model"), plan["model"]))
         tors = [c for c in (cfg.get("cases") or []) if c.get("type") == "torsion"]
-        if not tors:
-            problems.append("DSA config 里没有 type=torsion 的工况")
+        if len(tors) != 1:
+            problems.append("DSA config 必须有且只有一个 type=torsion 工况")
         for c in tors:
             m = c.get("measure") or {}
             got = [m.get("fl"), m.get("fr"), m.get("rl"), m.get("rr")]
@@ -377,10 +398,39 @@ def cmd_check_config(a):
             extra = [d.get("node") for d in (c.get("load") or []) if d.get("node") not in seats]
             if extra:
                 problems.append("扭转 load 用了非座点 %r（plan 只钉了四个座点）" % extra)
+            if case.get("measure_mode") != "master_node":
+                problems.append("现有 DSA 仓库脚本未实现 spec_100mm 响应，需先验证响应实现")
+            arm = case.get("arm_mm")
+            if arm is not None:
+                expected_fix = {seats[2]: set("123456"), seats[3]: set("123456"),
+                                case["front_mid"]: {"3"}}
+                actual_fix = {}
+                for blk in (fixes if isinstance(fixes, list) else [fixes or {}]):
+                    for node in blk.get("nodes") or []:
+                        actual_fix.setdefault(node, set()).update(str(blk.get("dof", "123456")))
+                if actual_fix != expected_fix:
+                    problems.append("DSA fix 必须为后两座 123456 + 前中点 3，与 G0 一致")
+                if c.get("arm_mm") is None or not math.isclose(float(c["arm_mm"]), arm, rel_tol=1e-5):
+                    problems.append("DSA arm_mm 与 plan 力臂不一致")
+                force = case["moment_Nm"] * 1000.0 / arm
+                expected_loads = {seats[0]: -force, seats[1]: force}
+                loads = c.get("load") or []
+                if len(loads) != 2 or {ld.get("node") for ld in loads} != set(expected_loads):
+                    problems.append("DSA load 必须是两前座上的一对垂向力")
+                elif any(not math.isclose(float(ld.get("fz", 0)), expected_loads[ld["node"]], rel_tol=1e-5)
+                         or float(ld.get("fx", 0)) != 0 or float(ld.get("fy", 0)) != 0
+                         or int(ld.get("cid", 0)) != 0 for ld in loads):
+                    problems.append("DSA load 大小/方向与 plan 扭矩和力臂不一致")
+            else:
+                print("WARNING 旧 plan 缺 arm_mm：仅检查节点集合，须独立核对约束、力臂和扭矩")
 
     if a.overlay_config:
         cfg = json.load(open(a.overlay_config, encoding="utf-8"))
         checked += 1
+        if not _same_path(cfg.get("model"), plan["model"]):
+            problems.append("overlay model 与 plan 不是同一文件")
+        if cfg.get("units") != plan["units"] or cfg.get("target_subcase") != plan.get("target_subcase", 1):
+            problems.append("overlay units 或 target_subcase 与 plan 不一致")
         mom = cfg.get("moment_Nm")
         if mom is None or abs(float(mom) - float(case["moment_Nm"])) > 1e-6 * max(
                 1.0, float(case["moment_Nm"])):
@@ -391,8 +441,16 @@ def cmd_check_config(a):
             extra = [p for p in (cfg.get("pids") or []) if int(p) not in cand]
             if extra:
                 problems.append("overlay pids %r 里有 G1 候选之外的件" % extra)
-        kg = (cfg.get("budget") or {}).get("mass_kg_target")
-        if kg is not None and abs(float(kg) - float(plan["budget_kg"])) > 1e-6:
+        planned_pids = (plan["stages"].get("g2") or {}).get("pids")
+        if cfg.get("selection") != "pids" or not cfg.get("pids") or (
+            planned_pids and set(cfg["pids"]) != set(planned_pids)
+        ):
+            problems.append("overlay 设计域与 plan 记录的 PID 子集不一致")
+        budget = cfg.get("budget") or {}
+        kg = budget.get("mass_kg_target")
+        if kg is None or "volume_fraction" in budget or "volume_fraction" in cfg:
+            problems.append("overlay 必须只传 plan 的 kg 预算，由 build_overlay 折算体积分数")
+        elif abs(float(kg) - float(plan["budget_kg"])) > 1e-6:
             problems.append("overlay 预算 %.3f kg != plan %.3f kg"
                             % (float(kg), float(plan["budget_kg"])))
 
@@ -456,12 +514,13 @@ def cmd_report(a):
          "| 扭矩 | %.0f N·m |" % plan["case"]["moment_Nm"],
          "| 座点 | %s |" % ", ".join(str(s) for s in plan["case"]["seats"]),
          "| 质量预算 | %.2f kg |" % plan["budget_kg"],
-         "| 基线 K | %.0f N·m/deg（%s） |" % (b.get("k_t0") or 0, b.get("source") or "未测"),
+         "| 基线 K | %s |" % ("%.0f N·m/deg（%s）" % (b["k_t0"], b.get("source"))
+                              if b.get("k_t0") is not None else "未测"),
          "| 版本 | %s |" % (plan.get("provenance", {}).get("git") or "未记录"),
          "", "## G1 候选件", ""]
     cands = g1.get("candidates") or []
     if cands:
-        L += ["| PID | 料厚 | dK (N·m/deg/mm) | ΔK%/kg |", "|---|---|---|---|"]
+        L += ["| PID | 料厚 mm | dK/dt (N·m/deg/mm) | dK/dm (N·m/deg/kg) |", "|---|---|---|---|"]
         L += ["| %d | %.2f | %+.1f | %+.1f |" % (c["pid"], c["t"], c["dK"], c["dK_per_kg"])
               for c in cands]
     else:
@@ -509,6 +568,7 @@ def main(argv=None):
     p.add_argument("--moment", type=float, default=2000.0)
     p.add_argument("--seats", required=True, help="前左,前右,后左,后右")
     p.add_argument("--front-mid", type=int, required=True)
+    p.add_argument("--arm-mm", type=float, default=None, help="G0 前两座 Y 间距，启用完整 071 主节点口径校验")
     p.add_argument("--budget-kg", type=float, required=True)
     p.add_argument("--measure-mode", default="master_node", choices=("master_node", "spec_100mm"))
     p.add_argument("--solver", default="optistruct")
@@ -536,6 +596,7 @@ def main(argv=None):
     p.add_argument("--mode", default="quick", choices=("quick", "final"))
     p.add_argument("--thickness", type=float, default=0.8)
     p.add_argument("--mindim", type=float, default=20.0)
+    p.add_argument("--pids", default=None, help="G1 候选中已复核的 PID 子集（逗号分隔）")
     p.set_defaults(func=cmd_overlay_config)
 
     p = sub.add_parser("g2-done", help="把 postprocess 迭代史写回 plan，判定 G2 收敛")

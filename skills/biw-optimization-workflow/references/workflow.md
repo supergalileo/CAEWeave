@@ -15,12 +15,12 @@
 
 | 方向 | 载体 | 必含字段 | 缺了会怎样 |
 |---|---|---|---|
-| G0 → G1 | `plan.json` | `case.moment_Nm`、`case.seats`、`case.front_mid`、`baseline.k_t0` | 无法判断 DSA 的 K0 是否同一口径 |
+| G0 → G1 | `plan.json` | `case.moment_Nm`、`case.seats`、`case.front_mid`、`case.arm_mm`、`baseline.k_t0` | 未记录力臂的旧 plan 只能做节点集合核对；缺基线无法比较 K0 |
 | G1 → 编排 | `sens_rank.csv` | `pid`、`t`、`dK_Nmdeg_per_mm`、`dK_per_kg` | 没有 `dK_per_kg` 就排不出「单位增重收益」，直接拒绝 |
 | G1 → 编排 | `sens_meta.json` | `k0`、`n_dv` | 缺 `k0` 时 `candidates` 默认拒绝（`--allow-unverified` 放行后 gate 标红），不再「跳过门禁但标记完成」 |
 | G2 → overlay | `overlay.json` | `selection: pids`、`pids`、`budget.mass_kg_target` | 体积分数若由编排层算，就没人能复核它用了什么面积/密度 |
 | G2 → 报告 | `plan.stages.g2` | `config`、`mode`、`converged`、`why` | `converged` **只能由 `g2-done` 写**；没写一律当未收敛（`gate` 直接 FAIL） |
-| 口径核对 | `dsa config` / `overlay config` | `measure.fl/fr/rl/rr` 与座点同序、`moment_Nm`、`pids`、`budget.mass_kg_target` | `check-config` 在求解前比对这些字段；1% 的 K 门禁只比结果，两边同错时它不响 |
+| 口径核对 | `dsa config` / `overlay config` | `measure.fl/fr/rl/rr`、完整 SPC、力偶、力臂、overlay 基线文件、目标工况、单位、记录的 PID 子集、kg 预算 | `check-config` 校验配置；还需独立检查 G0 deck 和实际坐标 |
 
 **关键设计**：kg → 体积分数的换算放在 `build_overlay.py` 里，不在编排层。因为它才是那个
 读了 40 万个单元、知道每个材料密度的地方；换算结果写进 `*_summary.json` 的 `budget` 段，
@@ -36,7 +36,7 @@
 | G0：compliance 与 KTOR 一致 | 1% | 同一工况两种算法理论上应当等同；超过 1% 说明边界/测量点/单位有出入 |
 | G1：DSA 的 k0 与 G0 一致 | 1% | 同上；这是防止"用 A 工况筛、用 B 工况评"。缺 k0 直接拒绝，不放行成 done |
 | G1：基线是否核对过 | 布尔 | `baseline_checked` 为 false / 字段缺失 → gate 判 FAIL。`--allow-unverified` 只是让人能继续跑，不是让它变绿 |
-| G2：末两轮 K 与体积分数变化 | 0.5% | 两个指标必须在**同一对轮次**上算；volfrac 有效轮次 <2 或迭代号不连续都报错 |
+| G2：实际末两轮 K 与体积分数变化 | K 相对变化 ≤0.5%，体积分数绝对差 ≤0.005 | 两个指标在同一对实际末轮计算，缺轮或缺体积分数拒绝；另核验求解器可行性和密度成熟度 |
 | 口径核对 | 逐字段相等 | 座点顺序、扭矩、候选 PID、预算都是离散事实，不存在容差 |
 
 这三个数是工程取值，不是实测标定值——写在 SKILL 的「已知未验证」里。
@@ -45,7 +45,7 @@
 
 - 任一子命令判定不通过 → **非 0 退出**，并在 stdout 说清是哪条、差多少；
 - 不写"半成品结论"：`report` 在 G2 未收敛时固定输出「不得据此写刚度提升」；
-- 不自动重跑：求解器动辄几十分钟，重跑必须是人的决定。
+- 重跑按任务已授权的时间和算力预算安排。先定位失败原因，保留日志；只对有明确修复措施的失败重试。超过案例预算时提交继续执行的成本和当前证据。
 
 ## 5. 与 G3 的边界
 

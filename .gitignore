@@ -75,3 +75,10 @@ _verify_tmp/
 
 # 未脱敏的原始案例目录，只留本地；公开案例见 showcase/subframe-torsion/
 showcase/class5/
+
+# Case-specific drafts and local implementation plans; review disclosure before release.
+showcase/biw-torsion-optimization/
+docs/biw-preprocess-plan.md
+docs/biw-preprocess-prompts.md
+docs/biw-torsion-optimization-plan.md
+docs/biw-torsion-optimization-prompts.md

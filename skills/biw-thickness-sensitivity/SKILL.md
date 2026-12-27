@@ -1,7 +1,8 @@
 ---
 name: biw-thickness-sensitivity
 description: 用 OptiStruct 原生 DSA（SOL 200 灵敏度输出）做白车身/副车架钣金件料厚灵敏度分析——按 VTD-DS-075 规范构造扭转/弯曲刚度响应，输出 .sens/.slk 灵敏度排序、加厚/减薄方案与报告。当用户要做"料厚灵敏度""钣金件灵敏度优化""BIW sensitivity""DSA 灵敏度""刚度灵敏度系数表""按规范做灵敏度分析"，或给出白车身 .nas/.bdf 模型加减振器座节点、要求灵敏度排序时使用。
-agent_created: true
+metadata:
+  agent_created: true
 ---
 
 # 白车身钣金件料厚灵敏度（OptiStruct DSA）
@@ -57,8 +58,8 @@ python scripts/inspect_model.py <model.nas> --json out/inspect.json --nodes <n1,
 - **扭矩不再靠 `F·L²` 猜**：脚本按 `Mx = Σ(y·Fz − z·Fy)` 从节点坐标求和，一左一右各
   1 个点、或每侧 2 个点（class5 副车架就是）都对。手写 `F·L*L` 在"每侧两个加载点"的
   工况里会把扭矩算成一半。
-- **`fl`/`fr` 必须是一左一右、方向相反的两个点**。配反了 K 是负数，脚本会警告
-  （`.sens` 里也会整块为负，`parse_sens` 会自动取正，但那是在猜）。
+- **`fl`/`fr` 必须是一左一右、方向相反的两个点**。核对实际坐标和载荷方向；配反时先查响应符号，
+  `parse_sens` 依据 `NEG` 前缀或显式 `response_sign` 转换，不按负值比例自动翻转。
 - `rl`/`rr` 通常就是被约束的后减振器座：它们的位移恒为 0，**不会单独成块**，这不是丢数据。
 
 ### 3. 生成 deck 并自检（不求解，约 10 s）
@@ -91,7 +92,7 @@ python scripts/build_dsa_deck.py config.json --check-only      # 已存在则加
 - 约束写成 `KTOR ≥ 1.0`（宽界）→ 约束不 active → `.sens` 只有 MASS 一块。要刚度块，
   下界必须贴近基线（**单位是响应本身的 N·mm/rad**，不是 N·m/deg！class5 基线 2.592×10⁹
   → 写 `2.580e9`）。实测该写法在 `RETAINED RESPONSES` 里标 `A`、出现两块。
-- **多工况必须一工况一下限**：`KTOR` 是 N·m/deg、`KBEND` 是 N/mm，量级差几个数量级，
+- **多工况必须一工况一下限**：原始 `KTOR` 响应是 N·mm/rad、`KBEND` 是 N/mm，量级差几个数量级，
   共用一个标量必然有一个不起作用。写 `constraints.lower_by_case = {"TORSION": 2.580e9,
   "BENDING": 2.01e4}`；缺哪个工况就报错，不再默认 1.0。
 - **多工况 + `objective=stiffness` 直接拒绝**：`DESOBJ` 只能指向一个响应，其余工况的刚度
@@ -135,14 +136,29 @@ python scripts/make_report.py out/sens_rank.csv --meta out/sens_meta.json --outd
 ```
 
 `parse_sens.py` 从同名 `.slk` 取响应名（`.sens` 无表头），块数与名字对不上时按 config 推断
-（`MASS`? + 各工况的 `KTOR/KBEND`），再不行才按量级猜；做单位换算与符号归一，算 `dK/dm`，
+（`MASS`? + 各工况的 `KTOR/KBEND`），再不一致则拒绝；做单位换算与符号归一，算 `dK/dm`，
 并从 `.out` 的 `RETAINED RESPONSES` 表里读出基线 K0 写进 `sens_meta.json`。
 `make_report.py --meta` 直接吃这份 meta（省掉手抄 K0 抄错单位），出柱状图 + Top20 表 +
 "Top5/Top20 各 +10 % 厚" 与 "最低效 N 件各 −10 %" 的量化结论（低效件按效率中位数筛，
 不会把高灵敏度件也列进减重名单）。
 
 交付时一并给：`out/sens_summary.md`、`out/sens_top.svg`、`out/sens_rank.csv`、`.sens`、`.slk`，
-并写清基线刚度、约束方案、载荷方向、单位，以及"绝对值只对本约束方案有效，排序才是可移植结论"。
+并写清基线刚度、约束方案、载荷方向、单位，以及排序所对应的结构状态和工况。
+
+`sens_meta.mass_kg` 如由体检几何计算，`mass_basis` 标为 `shell_geometry_estimate`，用于灵敏度分析参考；
+完整模型的质量 KPI 取静力求解器总质量，尤其有 CHEXA、CPENTA、连接或附加质量时。
+
+### 与 071 基线及厚度方案衔接
+
+- G0 使用 `biw-stiffness-header` 的前中点 Z + 后座 123456 约束时，DSA `fix` 也要保留这三处约束。
+  示例配置中的后座两点约束是历史独立 DSA 工况。读取实际 G0 力臂、前座载荷及节点顺序，
+  使用 `biw-optimization-workflow` 的 `check-config`（带 `--arm-mm` 初始化）核对后求解。
+- 当前扭转响应按四个主节点的位移差构造，只适用于主节点口径。采用纵梁 ±100 mm 测点的项目需定义
+  并验证对应的响应和 G0 测量，再用相同口径比较。
+- `dK_per_kg` 的单位是 (N·m/deg)/kg，除以 `k0` 再乘 100 才是 %/kg。厚度变化量采用
+  `ΔK ≈ Σ(dK/dt)Δt`、`Δm ≈ Σ(dM/dt)Δt`，只用于设计点邻域的预测；至少用一个高效件与一个
+  低效件小扰动静力复算，比较预测与实测变化。左右对称或共用 PID 的零件按实际物理分组选变量，
+  记录排除项、可供货厚度与上下限；排序与最终方案的有效性受工况及变量分组影响。
 
 ## 硬性规则（踩过的坑）
 

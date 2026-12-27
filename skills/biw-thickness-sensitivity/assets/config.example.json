@@ -11,7 +11,7 @@
 
   "_objective": "auto = 单工况用 stiffness（NEGKTOR 当目标，不需要基线 K）；多工况用 mass。也可显式写 stiffness / mass。",
   "objective": "auto",
-  "_constraints": "只有 objective=mass 时才用。下界要贴近各自的基线（×0.995），否则约束不 active、.sens 里没有刚度块。多工况必须用 lower_by_case：KTOR 是 N·m/deg、KBEND 是 N/mm，单位/量级都不同，共用一个标量必然有一个失效。只有单工况才允许用标量 lower。",
+  "_constraints": "只有 objective=mass 时才用。下界要贴近各自的基线（×0.995），否则约束不 active、.sens 里没有刚度块。多工况必须用 lower_by_case：原始 KTOR 响应是 N·mm/rad、KBEND 是 N/mm，单位/量级都不同，共用一个标量必然有一个失效。只有单工况才允许用标量 lower。",
   "constraints": {
     "lower_by_case": { "TORSION": 2.58e9, "BENDING": 2.01e4 }
   },

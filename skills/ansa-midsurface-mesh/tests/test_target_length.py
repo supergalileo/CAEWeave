@@ -14,6 +14,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 HERE = Path(__file__).resolve().parent
 SCRIPTS = HERE.parent / "scripts"
@@ -110,11 +111,17 @@ class TestPlumbing(unittest.TestCase):
         src = (SCRIPTS / "process_folder.py").read_text(encoding="utf-8")
         self.assertIn('"target_length", "scripts_dir"', src)
 
-    def test_parallel_batch_exposes_flag_and_warns_on_missing_mpar(self):
+    def test_parallel_batch_exposes_flag_and_refuses_missing_preset(self):
         src = (SCRIPTS / "parallel_batch.py").read_text(encoding="utf-8")
         self.assertIn('"--target"', src)
-        self.assertIn('WARNING: %s not found', src)
         self.assertIn('"target_length": target', src)
+        ns = load("parallel_batch")
+        with tempfile.TemporaryDirectory() as td:
+            for flag in ("--mpar", "--qual"):
+                argv = ["parallel_batch.py", "--src", td, "--out", td,
+                        flag, str(Path(td) / "missing")]
+                with patch.object(sys, "argv", argv):
+                    self.assertEqual(ns["main"](), 2)
 
     def test_write_runner_injects_target_into_worker_params(self):
         ns = load("parallel_batch")

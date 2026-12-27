@@ -62,6 +62,12 @@ new; both plates keep their own mesh, which is the whole point.
 
 ## Workflow
 
+For a full BIW, use `../ansa-biw-preprocess/SKILL.md` for source-to-segment
+mapping and cumulative assembly integration. A split centerline still belongs
+to its original reference; report original and realized lengths, partial
+segments and unresolved partner plates. Before using a builder that imports
+individual NAS files, verify that preceding joint representations survive.
+
 Four stages. Each writes JSON, so a failure never costs the previous stage.
 
 ```

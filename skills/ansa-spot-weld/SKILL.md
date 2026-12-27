@@ -100,6 +100,14 @@ of ACM over node-sharing.
 
 ## Workflow
 
+For a BIW containing multiple reference families, use
+`../ansa-biw-preprocess/SKILL.md` to establish geometry identity and the
+connection ledger. `spot_extract.py` reports filtered and no-face groups in
+each file as well as the measured bodies; reconcile them against the raw
+library before interpreting the joint count. A small body is merely a spot
+candidate. When its extraction JSON mixes weld and adhesive references,
+use `spot_audit.py --tag WELD` and review the geometry before building.
+
 ```
 scripts/spot_extract.py   connection library -> JSON,  INSIDE ANSA
 scripts/spot_audit.py     plates per spot,          offline, no license

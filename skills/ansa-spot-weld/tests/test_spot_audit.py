@@ -78,7 +78,7 @@ class TestLayerCount(unittest.TestCase):
         import shutil
         shutil.rmtree(self.dir)
 
-    def run_audit(self, spots, radius, zs=(0.0, 2.0, 4.0)):
+    def run_audit(self, spots, radius, zs=(0.0, 2.0, 4.0), tag=None):
         nas = os.path.join(self.dir, "decks")
         os.makedirs(nas, exist_ok=True)
         for i, z in enumerate(zs):
@@ -87,8 +87,11 @@ class TestLayerCount(unittest.TestCase):
         with open(conn, "w", encoding="utf-8") as fh:
             json.dump({"bodies": spots}, fh)
         out = os.path.join(self.dir, "out.json")
-        rc = SA.main(["--conn", conn, "--nas-dir", nas, "--radius", str(radius),
-                      "--out", out, "--kinds", "spot"])
+        args = ["--conn", conn, "--nas-dir", nas, "--radius", str(radius),
+                "--out", out, "--kinds", "spot"]
+        if tag:
+            args.extend(["--tag", tag])
+        rc = SA.main(args)
         with open(out, encoding="utf-8") as fh:
             return rc, json.load(fh)
 
@@ -97,6 +100,14 @@ class TestLayerCount(unittest.TestCase):
         self.assertEqual(rc, 0)
         self.assertEqual(d["spots"][0]["layer_count"], 3)
         self.assertEqual(d["spots"][0]["verdict"], "weldable")
+
+    def test_mixed_reference_library_can_filter_welds(self):
+        weld = spot(0, 2.0)
+        glue = dict(spot(0, 2.0, pid=2), tag="ADHESIVE")
+        rc, data = self.run_audit([weld, glue], radius=6.0, tag="WELD")
+        self.assertEqual(rc, 0)
+        self.assertEqual([row["pid"] for row in data["spots"]], [1])
+        self.assertEqual(data["summary"]["excluded_other_tags"], 1)
 
     def test_small_radius_misses_the_middle_plate(self):
         # plates at z = 0 / 2 / 4, spot at z = 0 -> only 0 is within 1.5 mm

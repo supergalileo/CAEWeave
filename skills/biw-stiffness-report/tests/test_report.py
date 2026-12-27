@@ -229,15 +229,23 @@ def test_g2_thresholds():
 
 
 def test_mass_reuse():
-    """G0 没有 mass_total 时，可以复用 sens_meta 的 mass_kg，但必须标清来源。"""
+    """壳估算质量以及来源未知的历史元数据不能顶替求解器总质量。"""
     with tempfile.TemporaryDirectory() as t:
         g1 = Path(t) / "g1"
         w(g1 / "sens_rank.csv", "pid,t,dK_Nmdeg_per_mm,dM_kg_per_mm\nP1,1.0,10.0,1.0\n")
-        w(g1 / "sens_meta.json", json.dumps({"k0": 10000.0, "mass_kg": 393.9}))
+        w(g1 / "sens_meta.json", json.dumps({"k0": 10000.0, "mass_kg": 393.9,
+                                             "mass_basis": "solver_total"}))
         ctx = CC.collect(str(Path(t) / "run_none"), g1_dir=str(g1))
         card = [c for c in ctx["kpi"] if c["id"] == "mass_total"][0]
         check("质量从 sens_meta 复用", card["value"] == 393.9, card)
         check("复用来源写明 sens_meta", "sens_meta" in (card["source"] or ""), card)
+        for basis in (None, "shell_geometry_estimate"):
+            w(g1 / "sens_meta.json", json.dumps({"k0": 10000.0, "mass_kg": 389.62,
+                                                 "mass_basis": basis}))
+            ctx = CC.collect(str(Path(t) / "run_none"), g1_dir=str(g1))
+            card = [c for c in ctx["kpi"] if c["id"] == "mass_total"][0]
+            check("拒绝无总质量依据的 G1 元数据 %s" % basis,
+                  card["status"] == "not_provided" and card["value"] is None, card)
 
 
 def test_html_safety():

@@ -65,12 +65,38 @@ def from_this_run(path, t0, min_size=1):
     return True, "ok"
 
 
+def slk_candidates(wd, name):
+    """`.slk` 文件名候选：OptiStruct 2020 实跑写的是 `<job>.0.slk`（迭代号），
+    旧调用方/老版本可能给 `<job>.slk`。2026-12-26 实测：只认 `<job>.slk` 会让
+    `--stop-at-sens` 永不触发，迭代 0 的 .sens 已落地却继续跑迭代 1。"""
+    return [os.path.join(wd, name + ".0.slk"), os.path.join(wd, name + ".slk")]
+
+
+def find_slk(wd, name, min_size=1, t0=None):
+    """找到可用的 .slk。给 t0 时要求属于本次运行且含响应名；不给时按存在/非空返回。"""
+    for p in slk_candidates(wd, name):
+        if not (os.path.exists(p) and os.path.getsize(p) >= min_size):
+            continue
+        if t0 is not None and not (from_this_run(p, t0, min_size)[0] and has_names(p)):
+            continue
+        return p
+    return None
+
+
+def ready_slk(wd, name, t0):
+    """Prefer a current, populated iteration-0 file, then a usable legacy file."""
+    for path in slk_candidates(wd, name):
+        if from_this_run(path, t0)[0] and has_names(path):
+            return path
+    return None
+
+
 def cleanup_stale(wd, name):
-    """删掉上一轮的 .out/.0.sens/.slk（返回删掉的文件名）。"""
+    """删掉上一轮的 .out/.0.sens/.0.slk/.slk（返回删掉的文件名）。"""
     removed = []
-    for ext in (".out", ".0.sens", ".slk"):
+    for ext in (".out", ".0.sens", ".0.slk", ".slk"):
         p = os.path.join(wd, name + ext)
-        if os.path.exists(p) and os.path.getsize(p) > 0:
+        if os.path.exists(p):
             os.remove(p)
             removed.append(os.path.basename(p))
     return removed
@@ -134,10 +160,8 @@ def main(argv=None):
     name = os.path.splitext(os.path.basename(deck))[0]
     out = os.path.join(wd, name + ".out")
     sens = os.path.join(wd, name + ".0.sens")
-    slk = os.path.join(wd, name + ".slk")
 
-    # 三种旧产物都要清：只删 .out/.sens 时，上一轮的 .slk 会让 parse_sens 读到
-    # **上一次的响应名**——比读不到更危险，排序会对着错的名字做。
+    # 清理两种 SLK 命名的历史结果，确保响应名称来自本次求解。
     cleanup_stale(wd, name)
 
     cmd = ["cmd", "/c", a.solver_bat, os.path.basename(deck), "-nt", str(a.threads)]
@@ -146,6 +170,8 @@ def main(argv=None):
     p = subprocess.Popen(cmd, cwd=wd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     last = None
     stopped_early = False
+    timed_out = False
+    slk_path = None
     while True:
         time.sleep(10)
         el = (time.time() - t0) / 60.0
@@ -154,35 +180,52 @@ def main(argv=None):
         if mk != last:
             print("  [%5.1f min] %s" % (el, mk), flush=True)
             last = mk
-        if a.stop_at_sens and sens_ready(sens) and has_names(slk):
-            print("  [%5.1f min] %s 已写出 → 终止求解" % (el, os.path.basename(sens)), flush=True)
-            subprocess.run(["taskkill", "/F", "/T", "/PID", str(p.pid)],
-                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            stopped_early = True
-            break
+        if a.stop_at_sens and sens_ready(sens) and from_this_run(sens, t0)[0]:
+            slk_now = ready_slk(wd, name, t0)
+            if slk_now:
+                slk_path = slk_now
+                print("  [%5.1f min] %s 已写出 → 终止求解" % (el, os.path.basename(sens)), flush=True)
+                result = subprocess.run(["taskkill", "/F", "/T", "/PID", str(p.pid)],
+                                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                if result.returncode != 0 and p.poll() is None:
+                    print("求解进程未能终止；不能把当前文件认作完成产物")
+                    return 1
+                stopped_early = True
+                break
         if p.poll() is not None:
             break
         if el > a.timeout_min:
             print("  timeout %.0f min → 终止" % a.timeout_min, flush=True)
-            subprocess.run(["taskkill", "/F", "/T", "/PID", str(p.pid)],
-                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            result = subprocess.run(["taskkill", "/F", "/T", "/PID", str(p.pid)],
+                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            if result.returncode != 0 and p.poll() is None:
+                print("求解超时且未能终止")
+                return 1
             stopped_early = True
+            timed_out = True
             break
 
     el = (time.time() - t0) / 60.0
-    if stopped_early:
-        wait_stable([out, sens, slk])
+    slk_path = (slk_path or ready_slk(wd, name, t0) or find_slk(wd, name, t0=t0)
+                or slk_candidates(wd, name)[0])
+    stable = not stopped_early or wait_stable([out, sens, slk_path])
 
-    checks = {"out": from_this_run(out, t0, 1),
-              "sens": from_this_run(sens, t0, 1),
-              "slk": from_this_run(slk, t0, 1)}
-    if checks["slk"][0] and not has_names(slk):
+    out_ok, out_why = from_this_run(out, t0, 1)
+    sens_ok, sens_why = from_this_run(sens, t0, 1)
+    slk_ok, slk_why = from_this_run(slk_path, t0, 1)
+    checks = {"out": (out_ok, out_why), "sens": (sens_ok, sens_why), "slk": (slk_ok, slk_why)}
+    if checks["slk"][0] and not has_names(slk_path):
         checks["slk"] = (False, "没有响应名（只写了文件头）")
+    if not stable:
+        checks["stable"] = (False, "产物未稳定")
+    if timed_out:
+        checks["timeout"] = (False, "求解超时")
     bad = {k: v for k, v in checks.items() if not v[0]}
 
+    stop_note = "(求解超时)" if timed_out else ("(提前终止，已拿到 .0.sens)" if stopped_early else "")
     print("\n完成：%s  用时 %.1f min  %s  deck=%s"
           % ("是" if not bad else "否", el,
-             "(提前终止，已拿到 .0.sens)" if stopped_early else "",
+             stop_note,
              os.path.basename(deck)))
     if bad:
         for k, (ok, why) in checks.items():
