@@ -162,7 +162,23 @@ def test_candidates(tmp):
     check("候选件选择成功", rc == 0, (rc, err))
     check("按 |dK|/kg 排序且只取 2 件", [c["pid"] for c in g1["candidates"]] == [20, 10],
           g1["candidates"])
-    check("dK<=0 的件被过滤并计数", g1["negative_filtered"] == 1, g1["negative_filtered"])
+    check("dK<0 的件计入 negative_filtered", g1["negative_filtered"] == 1 and g1["zero_filtered"] == 0,
+          (g1["negative_filtered"], g1.get("zero_filtered")))
+    check("negative_pids 只记真正为负的件", g1.get("negative_pids") == [30], g1.get("negative_pids"))
+    # dK == 0.0 must be counted as zero-filtered, not as a negative sensitivity
+    sens_z = Path(tmp) / "sens_zero.csv"
+    with open(sens_z, "w", newline="", encoding="utf-8") as fh:
+        w = csv.writer(fh)
+        w.writerow(["desvar", "pid", "t", "dK_Nmdeg_per_mm", "dK_per_kg"])
+        w.writerow([1, 10, 1.2, 100.0, 10.0])
+        w.writerow([2, 20, 1.5, 50.0, 40.0])
+        w.writerow([3, 30, 1.0, 0.0, 0.0])
+    rc_z, _oz, err_z = run(pl.main, ["candidates", "--plan", str(path), "--sens", str(sens_z),
+                                     "--meta", str(meta), "--top", "2"])
+    g1z = json.loads(path.read_text(encoding="utf-8"))["stages"]["g1"]
+    check("dK==0.0 计入 zero_filtered 而非负灵敏度",
+          rc_z == 0 and g1z["zero_filtered"] == 1 and g1z["negative_filtered"] == 0 and g1z.get("zero_pids") == [30],
+          (rc_z, err_z, g1z.get("zero_filtered"), g1z.get("negative_filtered"), g1z.get("zero_pids")))
 
     # 基线对不上（5%）→ 拒绝而不是"继续选"
     sens2, meta2 = write_sens(tmp, k0=10111 * 1.05, tag="2")

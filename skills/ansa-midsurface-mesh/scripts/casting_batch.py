@@ -88,7 +88,7 @@ def run_one(cat, params, out, ansa_bat, timeout, tag):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--src", required=True, help="folder of CATParts to rescue")
+    ap.add_argument("--src", required=True, help="folder of CATPart or STEP files to rescue")
     ap.add_argument("--out", required=True, help="output folder for .ansa/.nas")
     ap.add_argument("--mpar", default="")
     ap.add_argument("--qual", default="")
@@ -130,7 +130,7 @@ def main():
                 pass
 
     files = sorted(os.path.join(src, f) for f in os.listdir(src)
-                   if f.lower().endswith(".catpart"))
+                   if f.lower().endswith((".catpart", ".stp", ".step")))
     if only:
         # utf-8-sig: a list exported from Excel / PowerShell on Windows carries a BOM,
         # and plain utf-8 json.load dies on it with "Unexpected UTF-8 BOM".

@@ -437,7 +437,7 @@ def run(params):
         return {"ok": False, "error": "folder not found: %s" % folder}
     else:
         files = sorted(os.path.join(dp, f) for dp, _, fs in os.walk(folder) for f in fs
-                       if f.lower().endswith(".catpart"))
+                       if f.lower().endswith((".catpart", ".stp", ".step")))
     out = params.get("out_dir")
     if out:
         os.makedirs(out, exist_ok=True)

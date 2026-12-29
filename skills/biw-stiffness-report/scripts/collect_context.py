@@ -77,6 +77,17 @@ def fmt_num(v, nd=2):
         return str(v)
 
 
+def g2_source_path(g2_dir):
+    """G2 溯源指向实际后处理产物（topo_post.json 等），没有时才退回 summary.json。"""
+    if not g2_dir:
+        return None
+    for name in ("topo_post.json", "topo_summary.json", "overlay_topo_summary.json", "summary.json"):
+        p = os.path.join(g2_dir, name)
+        if os.path.isfile(p):
+            return p
+    return os.path.join(g2_dir, "summary.json")
+
+
 def stat_source(role, path):
     """记录一个数据源的路径与时间戳；文件不在就 exists=False，让 HTML 显式标空。"""
     rec = {"role": role, "path": os.path.abspath(path) if path else None}
@@ -413,7 +424,8 @@ def collect_g1(g1_dir):
     blk["agg"] = {"top5_pct10": sum_pct(5), "top10_pct10": sum_pct(10),
                   "top20_pct10": sum_pct(20),
                   "pos_count": sum(1 for r in rows if r["_v"] > 0),
-                  "neg_count": sum(1 for r in rows if r["_v"] < 0)}
+                  "neg_count": sum(1 for r in rows if r["_v"] < 0),
+                  "zero_count": sum(1 for r in rows if r["_v"] == 0)}
     return blk
 
 
@@ -448,6 +460,8 @@ def build_findings(ctx):
     pre = ctx["preprocess"]
     c = pre.get("classification") or {}
     conn = pre.get("connections") or {}
+    if pre.get("status") == "not_applicable":
+        f.append("本案为求解器侧优化案例（G0/G1/G2），未提供 CAD 前处理四表，前处理交付与回读门禁不适用。")
     if c.get("total"):
         parts = []
         for k in ("spot", "seam", "adhesive"):
@@ -471,9 +485,9 @@ def build_findings(ctx):
     if g1.get("status") == "ok" and g1.get("agg"):
         a = g1["agg"]
         if a.get("top10_pct10") is not None:
-            f.append("料厚灵敏度：Top10 各 +10 %% 厚度可提升刚度 %.2f %%，"
-                     "参与分析的 %d 个零件中 %d 个正灵敏度、%d 个加厚反变软。"
-                     % (a["top10_pct10"], g1["count"], a["pos_count"], a["neg_count"]))
+            f.append("料厚灵敏度：Top10 各 +10 %% 厚度（线性 DSA 外推，非实算）可提升刚度 %.2f %%，"
+                     "参与分析的 %d 个零件中 %d 个正灵敏度、%d 个负灵敏度、%d 个零导数。"
+                     % (a["top10_pct10"], g1["count"], a["pos_count"], a["neg_count"], a.get("zero_count", 0)))
 
     g2 = ctx.get("g2") or {}
     if g2.get("status") == "ok":
@@ -526,7 +540,23 @@ def build_kpi(ctx):
 
 def collect(run_dir, plan_path=None, g1_dir=None, g2_dir=None):
     pre = collect_preprocess(run_dir)
-    gate_status, gates, trace = collect_gates(run_dir, pre)
+    g2_src = g2_source_path(g2_dir)
+    has_solver_scope = bool(plan_path or g1_dir or g2_src)
+    if pre.get("status") != "ok" and has_solver_scope:
+        # 求解器侧优化案例（只有 G0/G1/G2）：四张 CAD 前处理交付表本就不在范围内，
+        # 不能把它们报成「缺表导致门禁 WARNING」。回读/材料/分类门禁标 N/A，单独说明。
+        pre["status"] = "not_applicable"
+        pre["reason"] = ("solver-only optimization case: no CAD preprocess delivery tables in run_dir; "
+                         "preprocess gates do not apply")
+        gate_status = "NOT_APPLICABLE"
+        gates = [{"id": "scope", "label": "前处理门禁（不适用）", "status": "NOT_APPLICABLE",
+                  "detail": "本案仅含 G0/G1/G2 求解器侧优化；run 目录未提供 00_分类表/焊点/焊缝/胶粘/材料四表，"
+                            "前处理回读、分类链接与材料门禁不适用。",
+                  "source": "", "when": None}]
+        trace = {"verify_used": [], "verify_superseded": [],
+                 "note": "solver-only optimization case; preprocess gates not applicable."}
+    else:
+        gate_status, gates, trace = collect_gates(run_dir, pre)
     plan = read_json(plan_path) if plan_path else None
 
     ctx = {
@@ -542,7 +572,7 @@ def collect(run_dir, plan_path=None, g1_dir=None, g2_dir=None):
             stat_source("materials", os.path.join(run_dir, LAYOUT["materials"])),
             stat_source("plan", plan_path),
             stat_source("g1", os.path.join(g1_dir, "sens_rank.csv") if g1_dir else None),
-            stat_source("g2", os.path.join(g2_dir, "summary.json") if g2_dir else None),
+            stat_source("g2", g2_src),
         ],
         "gate_status": gate_status,
         "gates": gates,
@@ -576,7 +606,8 @@ def main(argv=None):
 
     print("report_context -> %s" % out)
     print("  gate_status : %s（%d 项）" % (ctx["gate_status"], len(ctx["gates"])))
-    print("  前处理      : %s" % ("ok" if ctx["preprocess"]["status"] == "ok" else "not_provided"))
+    pre_status = ctx["preprocess"]["status"]
+    print("  前处理      : %s" % {"ok": "ok", "not_applicable": "not_applicable (solver-only case)"}.get(pre_status, pre_status))
     for stage in ("g0", "g1", "g2"):
         print("  %-11s : %s" % (stage.upper(), ctx[stage]["status"]))
     return 0

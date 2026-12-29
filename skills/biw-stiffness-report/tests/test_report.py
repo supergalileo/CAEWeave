@@ -199,6 +199,7 @@ def test_g1_numbers():
               abs(r["eff"] - expect_eff) < 1e-9, (r["eff"], expect_eff))
         check("负灵敏度计入 neg_count", b["agg"]["neg_count"] == 1, b["agg"])
         check("正灵敏度计入 pos_count", b["agg"]["pos_count"] == 1, b["agg"])
+        check("零导数单列 zero_count", b["agg"].get("zero_count") == 0, b["agg"])
         check("top10 汇总 = 两条之和",
               abs(b["agg"]["top10_pct10"] - (expect_pct - 150.0 * 0.1 * 1.0 / 10000.0 * 100.0)) < 1e-9,
               b["agg"])
@@ -210,6 +211,27 @@ def test_g1_malformed():
         w(g1 / "sens_rank.csv", "pid,t\nP1,1.0\n")
         ctx = CC.collect(str(Path(t) / "run_none"), g1_dir=str(g1))
         check("缺刚度列标 malformed", ctx["g1"]["status"] == "malformed", ctx["g1"])
+
+
+def test_solver_only_scope():
+    """只有 G0/G1/G2 的案例：前处理四表不适用，G2 溯源指向实际 topo_post.json。"""
+    with tempfile.TemporaryDirectory() as t:
+        g2 = Path(t) / "g2"
+        w(g2 / "topo_post.json", json.dumps({"history": [], "thresholds": []}))
+        ctx = CC.collect(str(Path(t) / "run_none"), g2_dir=str(g2))
+        check("solver-only case marks preprocess not_applicable",
+              ctx["preprocess"]["status"] == "not_applicable", ctx["preprocess"].get("status"))
+        check("solver-only gate is NOT_APPLICABLE not WARNING",
+              ctx["gate_status"] == "NOT_APPLICABLE", ctx["gate_status"])
+        g2src = next((x for x in ctx["sources"] if x["role"] == "g2"), {})
+        check("g2 provenance points at topo_post.json",
+              g2src.get("exists") and str(g2src.get("path", "")).endswith("topo_post.json"), g2src)
+        check("findings explain the preprocess scope", any("前处理" in f for f in ctx["findings"]), ctx["findings"])
+    # empty dir without solver artifacts must still be not_provided / WARNING (existing behaviour)
+    with tempfile.TemporaryDirectory() as t:
+        ctx = CC.collect(t)
+        check("empty dir stays not_provided", ctx["preprocess"]["status"] == "not_provided")
+        check("empty dir gate stays WARNING", ctx["gate_status"] == "WARNING")
 
 
 def test_g2_thresholds():
@@ -285,7 +307,7 @@ def main():
                test_unlinked_warns, test_materials_todo_warns,
                test_verify_family_latest, test_failed_artifacts,
                test_g1_numbers, test_g1_malformed, test_g2_thresholds,
-               test_mass_reuse, test_html_safety, test_html_with_all_stages):
+               test_mass_reuse, test_solver_only_scope, test_html_safety, test_html_with_all_stages):
         print("\n-- %s" % fn.__name__)
         try:
             fn()

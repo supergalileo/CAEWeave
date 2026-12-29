@@ -6,8 +6,17 @@
 > AI-Powered CAE Workflow Automation），**ANSA MCP** 转为其中「ANSA 连接器」的名字。
 > 本文件中 12-12 之前的条目保留当时的旧名，属历史记录，不回溯改写。
 
-**当前版本：2026-12-26**。版本号就是日期，以本文件最上面的一节为准；
+**当前版本：2026-12-29**。版本号就是日期，以本文件最上面的一节为准；
 README / USAGE 不再各自写版本号，改动到这里就同步。
+
+## 2026-12-29
+
+### 展示与工程能力整理
+
+- 新增公开案例目录 `showcase/README.md`，发布白车身前处理案例的 HTML、PDF、脱敏汇总数据和图像，并与已有副车架案例互链；中英文项目主页同步更新。区分 553 件输入审计、历史模块实测、副车架求解闭环及待执行的整车重建。
+- 统一铸件中面网格参数、焊缝审计记录，新增全车钣金设计域的分类、ANSA 零件归属导出、人工复核及审批清单检查；拓扑后处理与独立加强板重构补齐设计域及连通块校核。
+- 新增位移云图统一连续色阶工具，补充优化报告统计与警告处理。当前工作树 Python 3.12 离线套件 46/46 通过，模块遮蔽检查 0 命中。
+- 本地工程案例目录 `caseModel/` 加入忽略规则，保留已有未披露案例的本地范围。
 
 ## 2026-12-26
 
@@ -15,6 +24,7 @@ README / USAGE 不再各自写版本号，改动到这里就同步。
 
 - 新增 `biw-reinforcement-patch`，读取冻结的 G0/G2、完整密度迭代并建立独立等厚壳板、法向偏置、节点与单元映射及连接点清单。
 - 支持明确的离散 RBE2 研究模型和带刚度来源的 CBUSH/PBUSH 接点。Class 5 副车架已完成离线重构、独立卡片读回与两种连接表示的 OptiStruct 2020 SOL 101 集成验证；真实接头工艺与整车加强方案仍需逐案验证。
+- 支持显式单连通块选择：配置 `components` 或 `--component <key>`（可重复，CLI 覆盖配置）仅生成指定连通块；未知键、所选块小于 `min_component_elements` 直接拒绝，`report.json.component_selection` 记录请求/可用/实际块。`tests/test_patch.py` 14 tests（含双连通块配置/CLI 选择、未知/过小块拒绝、单块 build）。
 - 强化 G0/G1 的载荷、约束 DOF、力臂一致性，G2 的模型/工况/PID 域和预算校验，并按实际末两轮检查收敛数据。
 - 总质量取求解器的整体质量；DSA 壳面积估算另标来源。校正响应单位、效率单位和扭转选域示例。
 
@@ -23,11 +33,22 @@ README / USAGE 不再各自写版本号，改动到这里就同步。
 - `ansa-biw-preprocess` 增加本地 CAD 交付索引清点、装配位姿审核、异常件处理、累计连接与工程验收编排。
 - 修正焊接结构件、玻璃相关机件的名称分类优先级；网格参数文件路径错误时提前停止。连接参考抽取分别记录过滤组与无面组，焊点审计支持按参考家族过滤。
 
-### 修：`run_optistruct.py --stop-at-sens` 认不出 OptiStruct 2020 的 `<job>.0.slk`
+### 修：`run_optistruct.py --stop-at-sens` 认不出 `<job>.0.slk`，且提前终止分支引用未定义的 `slk`
 
-- 背景：OptiStruct 2020 实跑把响应名写入 `<job>.0.slk`。旧实现只找 `<job>.slk`，导致迭代 0 的 `.0.sens` 落地后未触发提前终止。
-- 修复：优先识别属于本次运行、含响应名的 `<job>.0.slk`，兼容旧 `<job>.slk`；两种命名均清理旧文件，解析器使用同样的命名回退。提前停止后检查实际选定文件的稳定性与来源，超时明确失败。
-- 回归：覆盖迭代号与旧名的选择/清理，以及完整提前终止和无 SLK 的超时分支。
+- 背景：OptiStruct 2020 实跑把响应名写入 `<job>.0.slk`。旧实现只找 `<job>.slk`，导致迭代 0 的 `.0.sens` 落地后未触发提前终止。首版命名修复把 `slk` 改名成 `slk_path` 时漏掉了 `wait_stable([out, sens, slk])`，命中新命名后立即 `NameError`（离线模拟复现）。
+- 修复：`slk_candidates()/find_slk()/ready_slk()` 兼容 `.0.slk`（优先）与旧 `.slk`，`cleanup_stale()` 同时清理两者；`ready_slk` 要求属于本次运行且含响应名；提前终止后保留实际选中的 `slk_path` 贯穿 `wait_stable` 与来源校验，`wait_stable` 失败/超时/仅文件头均明确报错返回 1；`find_slk(t0=...)` 在回退时也校验本轮来源。`parse_sens.py` 采用同一命名回退，meta 记录 `slk` 与 `slk_basis`（iteration0/legacy）。
+- 回归：`skills/biw-thickness-sensitivity/tests/test_build_deck.py` 96 checks（含主入口 `.0.slk`/legacy 提前终止、timeout、仅文件头不误杀、产物不稳定失败、legacy 解析与 provenance）；真实 10 变量 SOL 200 模型提前终止 exit 0，证据在本地 `out/biw-torsion-opt/slk_fix_check/validation.json`（不入库）。未改变 DSA 数值与响应映射。
+
+### 修：`plan.py candidates` 把零导数件计入“负灵敏度过滤”
+
+- 原 `negative_filtered = len(scored) - len(pos)` 把 `dK == 0` 也算成负灵敏度；PID 223/224 原始灵敏度为精确 `0.0`，却被记为负值。
+- 改为 `pos / zero / neg` 分别计数，输出 `zero_filtered`、`zero_pids`、`negative_filtered`、`negative_pids`（`negative_filtered` 仅统计 `dK < 0`）；打印同步区分“负/零”。回归：`biw-optimization-workflow/tests/test_workflow.py` 83 checks（新增零导数用例与负值只记 `negative_pids`）。
+
+### 修：`biw-stiffness-report` 对求解器侧案例误报前处理缺表，G2 溯源指向不存在的文件
+
+- 求解器侧优化案例（只有 G0/G1/G2、没有 CAD 前处理四表）此前被标成“缺 00_分类表 / no_data WARNING”；现在只要提供 plan/G1/G2 即标 `preprocess.status=not_applicable`，门禁为 `NOT_APPLICABLE`，HTML 说明“前处理交付不在本案范围”，不再当作缺陷。
+- G2 溯源优先指向实际后处理产物 `topo_post.json`（退回 `topo_summary.json` / `overlay_topo_summary.json` / `summary.json`），不再显示 `summary.json 缺`。
+- 摘要 Top10 文案注明“线性 DSA 外推，非实算”，并把零导数单独计数（正/负/零三列）。回归：`biw-stiffness-report/tests/test_report.py` 62 checks。
 
 ### 修：class5 真实流程复盘
 

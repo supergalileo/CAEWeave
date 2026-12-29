@@ -15,6 +15,7 @@
 所以 θ = 2C/T，K = T/θ = T²/(2C)。T 用 N·mm、结果换到 N·m/deg。
 """
 import argparse
+import csv
 import json
 import math
 import os
@@ -170,7 +171,11 @@ def main(argv=None):
     last = max(iters)
     dens = iters[last]
 
-    summary = json.load(open(a.summary, encoding="utf-8")) if a.summary else {}
+    summary = {}
+    if a.summary:
+        with open(a.summary, encoding="utf-8") as fh:
+            summary = json.load(fh)
+    layout = summary.get("purpose") == "layout_only"
     moment_nm = a.moment_nm if a.moment_nm is not None else summary.get("moment_Nm")
     if moment_nm is None:
         raise SystemExit("缺扭矩：加 --moment-nm，或让 --summary 来自 build_overlay.py"
@@ -188,6 +193,15 @@ def main(argv=None):
     design = {e: v for e, v in elems.items() if (e >= eid_from) or (v[3] in overlay_pids)}
     if not design:
         raise SystemExit("deck 里找不到 overlay 单元（--deck 与 --summary 是否同一次生成）")
+    extra = {}
+    if layout:
+        if len(design) != summary["selected"] or any(
+                e not in dens or not 0 <= dens[e] <= 1 or not (v[0] > 0 and v[1] > 0 and v[2] > 0)
+                for e, v in design.items()):
+            raise SystemExit("选址密度或单元属性不完整，不能生成设计师交接数据")
+        extra = dict(purpose="layout_only", virtual_mass_kg=sum(
+            dens[e] * area * rho * t * 1e3 for e, (area, rho, t, _) in design.items()))
+        print("仅用于加强选址，全域虚拟叠层质量 %.5f kg" % extra["virtual_mass_kg"])
 
     total_area = sum(v[0] for v in design.values())
     t_layer = next(iter(design.values()))[2]
@@ -229,10 +243,31 @@ def main(argv=None):
         for r in hist:
             print("%-6d %12.4E %8.3f %14.0f" %
                   (r["iter"], r["compliance"], r["volfrac"] or 0.0, r["K_Nm_per_deg"]))
-        k0, kn = hist[0]["K_Nm_per_deg"], hist[-1]["K_Nm_per_deg"]
-        print("\nK 变化：%.0f -> %.0f N·m/deg（%+.1f%%）" % (k0, kn, 100 * (kn / k0 - 1)))
+        if not layout:
+            k0, kn = hist[0]["K_Nm_per_deg"], hist[-1]["K_Nm_per_deg"]
+            print("\nK 变化：%.0f -> %.0f N·m/deg（%+.1f%%）" % (k0, kn, 100 * (kn / k0 - 1)))
 
-    if a.csv:
+    if a.csv and layout:
+        mapping = os.path.join(os.path.dirname(a.summary), summary["locations"])
+        if os.path.abspath(mapping) == os.path.abspath(a.csv):
+            raise SystemExit("输出 CSV 不能覆盖原始位置映射")
+        with open(mapping, encoding="utf-8", newline="") as src, open(
+                a.csv + ".tmp", "w", encoding="utf-8", newline="") as dst:
+            reader = csv.DictReader(src)
+            writer = csv.writer(dst)
+            writer.writerow(["eid", "density", "area_mm2", "rho_t_mm3",
+                             "source_pid", "x_mm", "y_mm", "z_mm"])
+            for e in sorted(design):
+                loc = next(reader, None)
+                if not loc or int(loc["eid"]) != e:
+                    raise SystemExit("叠层位置映射与单元编号不一致")
+                writer.writerow([e, dens[e], design[e][0], design[e][1],
+                                 loc["source_pid"], loc["x_mm"], loc["y_mm"], loc["z_mm"]])
+            if next(reader, None) is not None:
+                raise SystemExit("叠层位置映射包含多余单元")
+        os.replace(a.csv + ".tmp", a.csv)
+        print("设计师选址 CSV -> %s" % a.csv)
+    elif a.csv:
         with open(a.csv, "w", encoding="utf-8") as fh:
             fh.write("eid,density,area_mm2,rho_t_mm3\n")
             for e in sorted(design):
@@ -244,7 +279,7 @@ def main(argv=None):
                        mass_basis=("thresholds[].mass_kg = ρ>=阈值处按 t_layer 满厚贴板；"
                                    "thresholds[].mass_density_kg = 按 ρ 连续加权。"
                                    "两者之比即 keep 内平均密度，不是误差。"),
-                       thresholds=rows, history=hist),
+                       thresholds=rows, history=hist, **extra),
                   open(a.json, "w", encoding="utf-8"), indent=2, ensure_ascii=False)
         print("JSON -> %s" % a.json)
     return 0

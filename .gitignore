@@ -78,6 +78,9 @@ showcase/class5/
 
 # Case-specific drafts and local implementation plans; review disclosure before release.
 showcase/biw-torsion-optimization/
+
+# Local engineering case models, reports and input data awaiting disclosure review.
+/caseModel/
 docs/biw-preprocess-plan.md
 docs/biw-preprocess-prompts.md
 docs/biw-torsion-optimization-plan.md

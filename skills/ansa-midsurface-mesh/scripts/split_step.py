@@ -708,7 +708,7 @@ def bbox_of_part(ents, ids, prof=None):
 FASTENER_WORDS = ("螺母", "垫圈", "铆钉", "卡扣", "螺套", "堵塞", "堵盖",
                   "clip", "nut", "rivet", "washer", "stud", "fastener", "plug")
 BOLT_WORDS = ("螺栓", "螺钉", "螺柱", "bolt", "screw", "capscrew")
-BUSHING_WORDS = ("衬套", "导套", "bushing", "sleeve")
+BUSHING_WORDS = ("衬套", "导套", "橡胶轴承", "橡胶胶套", "bushing", "sleeve")
 ADHESIVE_WORDS = ("胶", "adhesive", "mastic", "glue", "sealer", "sealant")
 # Parts that need a VOLUME mesh. Only names go here: a bounding box cannot tell
 # a 1 mm stamped box (100 x 80 x 60) from a 60 mm casting of the same box, so
@@ -809,7 +809,7 @@ WELD_NAME = ("welding", "weld", "焊缝", "焊点", "焊道", "seam")
 FASTENER_NAME = ("螺母", "垫圈", "铆钉", "卡扣", "螺套", "堵盖", "堵塞",
                  "nut", "rivet", "washer", "stud", "fastener", "plug")
 BOLT_NAME = ("螺栓", "螺钉", "螺柱", "bolt", "screw")
-BUSHING_NAME = ("衬套", "导套", "bushing", "sleeve")
+BUSHING_NAME = ("衬套", "导套", "橡胶轴承", "橡胶胶套", "bushing", "sleeve")
 ADHESIVE_NAME = ("胶", "adhesive", "mastic", "glue", "sealer", "sealant")
 SOLID_NAME = ("铸件", "铸造", "锻件", "铸铝", "铸铁", "厚壁", "casting",
               "forging", "forged")

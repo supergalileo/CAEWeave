@@ -212,7 +212,7 @@ def write_full_deck(base, output, lines, source_hash):
         raise ValueError("Base deck changed or missing ENDDATA; R1 deck withheld")
 
 
-def run(cfg, out, mode):
+def run(cfg, out, mode, components=None):
     threshold = float(cfg["threshold"])
     budget = float(cfg["budget_kg"])
     iteration = int(cfg["iteration"])
@@ -238,6 +238,27 @@ def run(cfg, out, mode):
         raise ValueError("Threshold selects no design elements")
     specs = {int(pid): value for pid,value in cfg["parents"].items()}
     groups = list(patch_components(chosen, matches))
+    # Optional explicit component selection: keep only named edge-connected
+    # patch components (keys as listed by a prior preview in report.json).
+    # Preview explores all components; build then has to name the chosen ones.
+    requested = list(components) if components else list(cfg.get("components") or [])
+    if isinstance(cfg.get("components"), str) and not components:
+        raise ValueError("components must be a list of component keys")
+    requested = list(dict.fromkeys(str(k) for k in requested))
+    tagged = []
+    for group, perimeter in groups:
+        parent = matches[group[0]][1]
+        tagged.append((f"{parent}:{min(matches[e][0] for e in group)}", group, perimeter))
+    available = [key for key, _, _ in tagged]
+    if requested:
+        unknown = [k for k in requested if k not in set(available)]
+        if unknown:
+            raise ValueError(f"Unknown component key(s) {unknown}; available: {sorted(available)}")
+        selected = set(requested)
+        too_small = [k for k, grp, _ in tagged if k in selected and len(grp) < min_cells]
+        if too_small:
+            raise ValueError(f"Selected component(s) {sorted(too_small)} smaller than min_component_elements={min_cells}")
+        tagged = [row for row in tagged if row[0] in selected]
     joint = cfg.get("joint_model") or {}
     if mode == "build":
         if joint.get("type") not in ("rigid_points", "calibrated_cbush") or not joint.get("assumption") or ranges:
@@ -267,9 +288,8 @@ def run(cfg, out, mode):
     lines, maps, sites, component_results, discarded = [], [], [], [], []
     used_components = set()
     total_mass = 0.0
-    for group, perimeter in groups:
+    for key, group, perimeter in tagged:
         parent = matches[group[0]][1]
-        key = f"{parent}:{min(matches[e][0] for e in group)}"
         if len(group) < min_cells:
             discarded.append({"component": key,"elements": len(group)})
             continue
@@ -343,6 +363,7 @@ def run(cfg, out, mode):
         "input_sha256":source_hashes,"inputs":{k:str(v) for k,v in inputs.items()},"case":case,
         "density_iteration":iteration,"threshold":threshold,"elements_selected":len(chosen),
         "elements_retained":len(maps),"discarded_components":discarded,"components":component_results,
+        "component_selection":{"requested":requested,"available":sorted(available),"selected":[k for k,_,_ in tagged]},
         "joint_type":joint.get("type") if mode == "build" else None,
         "joint_assumption":joint.get("assumption") if mode == "build" else None,
         "joint_calibration_source":joint.get("calibration_source") if mode == "build" else None,
@@ -360,10 +381,12 @@ def main(argv=None):
     parser.add_argument("config", type=Path)
     parser.add_argument("--out", type=Path, required=True, help="fresh output directory")
     parser.add_argument("--mode", choices=("preview", "build"), default="preview")
+    parser.add_argument("--component", action="append", default=None, metavar="KEY",
+                        help="restrict to an edge-connected patch component key (e.g. 7:211199); repeatable, overrides config components")
     args = parser.parse_args(argv)
     try:
         settings = json.loads(args.config.read_text(encoding="utf-8-sig"))
-        report = run(settings, args.out.resolve(), args.mode)
+        report = run(settings, args.out.resolve(), args.mode, components=args.component)
     except (ValueError, OSError, KeyError, TypeError, IndexError) as exc:
         print(f"G3 rejected: {exc}", file=sys.stderr)
         return 1

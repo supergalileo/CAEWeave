@@ -1,0 +1,87 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CAEWeave · 全车钣金审查</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f1f5f7;color:#122f43;font:15px/1.6 "Microsoft YaHei",sans-serif}header{display:flex;justify-content:space-between;align-items:center;background:#102c41;color:white;padding:18px 3%;gap:15px;flex-wrap:wrap}strong{font-size:21px}button,input,select{font:inherit;border:1px solid #b6c9d0;background:white;color:inherit;border-radius:5px;padding:6px 10px;max-width:100%}button,select{cursor:pointer}button:hover{background:#e4f4f2}button.primary{background:#006e67;color:white;border-color:#006e67}header button.primary{background:#72e7d0;color:#103343}main{display:grid;grid-template-columns:310px 1fr;gap:22px;padding:20px 3%}article,aside{background:white;padding:18px;min-width:0}#list{overflow:auto;height:65vh;margin-top:8px}#list button{border:0;border-bottom:1px solid #e0e8eb;display:block;text-align:left;width:100%;line-height:1.5}#list button.active{background:#d8f3eb;color:#006e67}small{display:block;color:#536876;font-size:13px}h2{margin:0 0 8px}canvas{width:100%;height:clamp(250px,37vh,510px);background:#f5f9fb;cursor:grab;touch-action:none}#why{font-weight:bold;color:#904b10;margin:9px 0}#info{color:#415d71;margin-bottom:12px}.tools{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:10px 0}#memo{flex:1;min-width:160px}#stats{color:#b5eee7}#msg{color:#a04905}#part{max-width:100%}@media(max-width:800px){main{grid-template-columns:1fr}#list{height:150px}}
+</style>
+<header><strong>CAEWeave　钣金设计域审查</strong><span id="stats"></span><button id="save" class="primary">导出全量审查 CSV</button></header>
+<main><aside><div class="tools"><select id="filter"><option value="todo">待确认</option><option value="risk">待确认 · 几何或参数疑点</option><option value="grade">待确认 · 仅缺工艺依据</option><option value="all">全部</option><option value="sheet">纳入钣金</option><option value="exclude">排除</option><option value="done">人工已核对</option></select><input id="query" placeholder="搜索 PID、材料、疑点"></div><small id="tot"></small><div id="list"></div><small>同一 PID 可能覆盖多个零件。建议优先核查范围大或几何异常的组。</small></aside>
+<article><div id="detail"><h2 id="heading"></h2><div id="info"></div><div id="why"></div><div class="tools"><select id="part"></select><button id="iso">轴测</button><button id="top">俯视</button><button id="side">侧视</button><button id="end">端视</button></div>
+<canvas id="view"></canvas><small id="description"></small><small>拖动旋转，滚轮缩放。显示自由边和抽样网格，连通区按共边划分，不能直接当作物理零件。位置为包围盒中心，单位 mm。</small>
+<div class="tools"><select id="verdict"><option value="review">待确认</option><option value="sheet">纳入钣金</option><option value="exclude">排除非钣金</option><option value="mixed">混合，需拆分</option></select><input id="memo" placeholder="填写依据，例如图号、工艺或核对记录"><button id="apply" class="primary">记录并继续</button></div></div>
+<div id="msg" role="status"></div><small>自动建议仅供筛查。若同一 PID 混有钣金和非钣金，请标记为混合。待确认和混合项都会阻止建模。核对记录会尝试保存在本机浏览器，关闭前请导出 CSV 备份。原模型及清单不会被改写。</small></article></main>
+<script type="application/json" id="payload">__MODEL__</script>
+<script>
+const $=id=>document.getElementById(id),data=JSON.parse($('payload').textContent),edited=new Set(),names={review:'待确认',sheet:'纳入',exclude:'排除',mixed:'混合'},todo=r=>['mixed','review'].includes(r.classification)
+const cacheKey='caeweave.sheet.v1.'+data[0].row.deck_sha256
+try{
+ const cache=JSON.parse(localStorage.getItem(cacheKey)||'{}')
+ for(const {row:r} of data){
+  const o=cache[r.pid]
+  if(o&&Object.hasOwn(names,o.classification)&&typeof o.evidence==='string'&&o.evidence.startsWith('人工核对 ')){
+   edited.add(r.pid);r.classification=o.classification;r.evidence=o.evidence
+  }
+ }
+}catch(e){$('msg').textContent='本机存储不可用，请在关闭前导出。'}
+function remember(){
+ const cache={}
+ for(const {row:r} of data)if(edited.has(r.pid))cache[r.pid]={classification:r.classification,evidence:r.evidence}
+ try{localStorage.setItem(cacheKey,JSON.stringify(cache))}catch(e){$('msg').textContent='仅保存在当前页面，请导出 CSV 备份。'}
+}
+let current, subset,lines=[],center,rad,a,b,scale,drag
+const canvas=$('view')
+function redraw(){
+ if(!lines.length)return
+ const w=canvas.width=canvas.clientWidth*2,h=canvas.height=canvas.clientHeight*2,ctx=canvas.getContext('2d'),u=Math.cos(a),v=Math.sin(a),c=Math.cos(b),s=Math.sin(b),k=scale*.45*Math.min(w,h)/rad
+ lines.forEach((arr,j)=>{ctx.beginPath();for(let i=0;i<arr.length;i+=3){
+ let x=arr[i]-center[0],y=arr[i+1]-center[1],z=arr[i+2]-center[2],X=w/2+k*(x*u-y*v),Y=h/2-k*((x*v+y*u)*c+z*s)
+ if(i%6)ctx.lineTo(X,Y);else ctx.moveTo(X,Y)}
+ ctx.lineWidth=1.6;ctx.strokeStyle=['#087c78','#225995','#b35628','#804a90'][j%4];ctx.stroke()})
+}
+function rotate(x=-.4,y=1.07){a=x;b=y;scale=1;redraw()}
+function choose(){
+ let j=+$('part').value
+ lines=j<0?current.preview:[current.preview[j]]
+ let min=[Infinity,Infinity,Infinity],max=min.map(x=>-x)
+ for(const arr of lines)arr.forEach((x,i)=>{let m=i%3;min[m]=Math.min(min[m],x);max[m]=Math.max(max[m],x)})
+ center=min.map((x,i)=>(x+max[i])/2);rad=Math.max(.01,...min.map((x,i)=>center[i]-x))
+ const g=current.shapes[j]
+ $('description').textContent=g?'起始单元 '+g.first_eid+'　位置 '+g.center_mm+'　面积 '+(g.area/1e6).toFixed(5)+' m²　长宽比 '+g.aspect+'　分叉边 '+g.branches:'全部 '+lines.length+' 个连通区，颜色仅用于区分区域。'
+ rotate()
+}
+function render(prefer){
+ let f=$('filter').value,q=$('query').value.trim().toLowerCase()
+ subset=data.filter(({row:r})=>(f==='all'||(f==='todo'?todo(r):['risk','grade'].includes(f)?todo(r)&&((r.evidence==='缺工艺或明确板材牌号')===(f==='grade')):f==='done'?edited.has(r.pid):f===r.classification))&&(!q||r.pid.includes(q)||r.material.toLowerCase().includes(q)||r.evidence.toLowerCase().includes(q))).sort((x,y)=>y.row.area_m2-x.row.area_m2)
+ current=subset.includes(prefer)?prefer:subset[0]
+ $('stats').textContent='共 '+data.length+' 组　'+['sheet','exclude','todo'].map(v=>(names[v]||'待确认')+' '+data.filter(({row:r})=>v==='todo'?todo(r):v===r.classification).length).join('　')
+ $('list').replaceChildren();$('tot').textContent='当前 '+subset.length+' 组，按面积排序'
+ $('detail').hidden=!current
+ for(const x of subset){let r=x.row,btn=document.createElement('button');btn.textContent='PID '+r.pid+'　'+r.thickness_mm+' mm　'+names[r.classification];let sm=document.createElement('small');sm.textContent=r.material+' · '+r.components+' 区';btn.append(sm);btn.onclick=()=>render(x);if(x===current)btn.className='active';$('list').append(btn)}
+ if(!current)return
+ const r=current.row
+ $('heading').textContent='PID '+r.pid+'　'+r.material
+ $('info').textContent='厚度 '+r.thickness_mm+' mm　面积 '+r.area_m2+' m²　'+r.elements+' 个单元　ANSA PART '+r.ansa_parts+'　'+r.ansa_names+'　'+r.prop_name
+ $('why').textContent=(edited.has(r.pid)?'人工记录':'自动判读')+'　'+r.evidence
+ $('list').querySelector('.active')?.scrollIntoView({block:'nearest'});$('part').replaceChildren(new Option('全部连通区',-1),...current.shapes.map((g,i)=>new Option('区域 '+(i+1)+' · '+g.n+' 个单元',i)))
+ $('verdict').value=r.classification;$('memo').value=edited.has(r.pid)?r.evidence:'';choose()
+}
+$('query').oninput=$('filter').onchange=()=>render()
+$('part').onchange=choose
+$('iso').onclick=()=>rotate();$('side').onclick=()=>rotate(0,Math.PI/2);$('end').onclick=()=>rotate(-Math.PI/2,Math.PI/2);$('top').onclick=()=>rotate(0,0)
+canvas.onpointerdown=e=>{drag=[e.clientX,e.clientY];canvas.setPointerCapture(e.pointerId)}
+canvas.onpointermove=e=>{if(!drag)return;a+=(e.clientX-drag[0])/100;b+=(e.clientY-drag[1])/100;drag=[e.clientX,e.clientY];redraw()}
+canvas.onpointerup=canvas.onpointercancel=()=>drag=null
+canvas.onwheel=e=>{e.preventDefault();scale=Math.min(20,Math.max(.3,scale*Math.exp(-e.deltaY*.001)));redraw()}
+window.onresize=redraw
+$('apply').onclick=()=>{
+ let memo=$('memo').value.trim(),v=$('verdict').value
+ if(!memo){$('msg').textContent='请填写核查依据。';return}
+ const next=subset[subset.indexOf(current)+1],r=current.row
+ r.classification=v;r.evidence='人工核对 '+memo;edited.add(r.pid);$('msg').textContent='已记录 PID '+r.pid+'，关闭前请导出。';remember();render(next)
+}
+$('save').onclick=()=>{
+ const cols=Object.keys(data[0].row),escape=x=>'"'+String(x).replace(/"/g,'""')+'"'
+ const content=[cols.join(','),...data.map(({row:r})=>cols.map(k=>escape(r[k])).join(','))].join('\r\n')
+ const link=document.createElement('a');link.href=URL.createObjectURL(new Blob(['\ufeff',content],{type:'text/csv;charset=utf-8'}));link.download='sheet_reviewed.csv';link.click();setTimeout(()=>URL.revokeObjectURL(link.href),3000)
+}
+render()
+</script></html>

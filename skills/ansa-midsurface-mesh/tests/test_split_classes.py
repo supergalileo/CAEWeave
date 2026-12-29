@@ -45,6 +45,8 @@ def main():
         ("六角螺栓", "bolt"),
         ("BOLT_ASSY_01", "bolt"),
         ("橡胶衬套", "bushing"),
+        ("橡胶轴承C.1", "bushing"),
+        ("橡胶胶套A", "bushing"),
         ("导套-前悬", "bushing"),
         ("bushing_mount", "bushing"),
         ("结构胶条", "adhesive"),
@@ -84,6 +86,8 @@ def main():
     check("welded panel remains sheet candidate", ss.name_class(["WELDED PANEL"])[0] == "sheet")
     check("adhesive solid name -> adhesive",
           ss.name_class(["胶接连接参考源_SHELL52"])[0] == "adhesive")
+    check("rubber bushing assembly does not become adhesive",
+          ss.name_class(["橡胶轴承A", "橡胶胶套A"])[0] == "bushing")
     check("no names -> no verdict", ss.name_class([])[0] is None)
 
     print("\nname_kind - volume-mesh candidates are separated too")

@@ -1,0 +1,1065 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>从 553 份总装 CAD 到可审计的白车身前处理 | CAEWeave 工程案例</title>
+<meta name="description" content="以 553 份 CATIA 总装文件为输入的白车身前处理自动化案例：G0–G9 十阶段门禁、553 份文件全量校验、389 件 5 mm 批处理与 4,721 个焊点 FE 的实测记录。">
+<style>
+:root{
+  --paper:#f4f1e8;
+  --paper-2:#ebe5d8;
+  --card:#fffdf8;
+  --ink:#12212b;
+  --ink-2:#24343f;
+  --muted:#58666d;
+  --line:#d8d0c1;
+  --line-soft:#e8e1d4;
+  --navy:#0a1d29;
+  --navy-2:#11303f;
+  --steel:#1c5870;
+  --teal:#0f6b63;
+  --teal-soft:#dcece7;
+  --orange:#c95e36;
+  --orange-soft:#fae7dc;
+  --gold:#b18747;
+  --red:#a7453b;
+  --red-soft:#f7e4e0;
+  --green:#2e6a4f;
+  --green-soft:#e1eee6;
+  --blue-soft:#e1ecf2;
+  --shadow:0 18px 40px rgba(18,33,43,.07);
+  --sans:"Segoe UI","PingFang SC","Microsoft YaHei",-apple-system,BlinkMacSystemFont,"Helvetica Neue",Arial,sans-serif;
+  --serif:"Noto Serif SC","Source Han Serif SC","Songti SC","STSong","SimSun",Georgia,serif;
+  --num:"Bahnschrift","DIN Alternate","Segoe UI",sans-serif;
+  --mono:"Cascadia Mono","Consolas","SFMono-Regular",monospace;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;background:var(--paper)}
+body{margin:0;background:var(--paper);color:var(--ink);font-family:var(--sans);font-size:15px;line-height:1.72;-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
+html,body{max-width:100%;overflow-x:hidden}
+a{color:inherit}
+img{max-width:100%}
+::selection{background:#e8b08f;color:#10212b}
+.container{width:min(1180px,calc(100% - 48px));margin:0 auto}
+.mono{font-family:var(--mono);font-variant-numeric:tabular-nums}
+.serif{font-family:var(--serif)}
+
+/* ---------- reading progress ---------- */
+.progress{position:fixed;top:0;left:0;height:2px;width:0;background:var(--orange);z-index:100;transition:width .08s linear}
+
+/* ---------- top bar ---------- */
+.topbar{background:#071620;color:#bfd0d6;font-size:10.5px;letter-spacing:.16em;text-transform:uppercase}
+.topbar .container{display:flex;display:flex;align-items:center;justify-content:space-between;gap:16px;padding:10px 0}
+.brand{display:inline-flex;align-items:center;gap:10px;color:#fff;font-weight:700;letter-spacing:.12em;text-decoration:none}
+.brand-mark{width:18px;height:18px;border:1px solid #e7b28e;position:relative;display:inline-block;transform:rotate(45deg)}
+.brand-mark::after{content:"";position:absolute;inset:4px;background:#e7b28e}
+.topbar .meta{display:flex;gap:22px;align-items:center;white-space:nowrap}
+
+/* ---------- hero ---------- */
+.hero{
+  position:relative;color:#f5f1e7;overflow:hidden;
+  background-color:var(--navy);
+  background-image:
+    radial-gradient(900px 500px at 78% 2%,rgba(38,115,126,.35),transparent 62%),
+    radial-gradient(520px 320px at 8% 96%,rgba(201,94,54,.16),transparent 70%),
+    repeating-linear-gradient(90deg,rgba(255,255,255,.032) 0 1px,transparent 1px 72px),
+    repeating-linear-gradient(0deg,rgba(255,255,255,.032) 0 1px,transparent 1px 72px);
+}
+.hero::after{content:"";position:absolute;left:0;right:0;bottom:0;height:1px;background:linear-gradient(90deg,transparent,rgba(255,255,255,.25),transparent)}
+.hero-grid{display:grid;grid-template-columns:1.1fr .9fr;gap:44px;align-items:center;padding:52px 0 40px}
+.eyebrow{display:flex;align-items:center;gap:12px;font-size:11px;font-weight:700;letter-spacing:.18em;text-transform:uppercase;color:#e8b28e}
+.eyebrow::before{content:"";width:34px;height:1px;background:#e8b28e;display:inline-block}
+.hero h1{font-family:var(--serif);font-weight:800;font-size:clamp(34px,3.6vw,49px);line-height:1.17;letter-spacing:-.025em;margin:16px 0 10px}
+.hero h1 em{font-style:normal;color:#f0b48d;background:linear-gradient(transparent 74%,rgba(201,94,54,.34) 74%);padding:0 .02em}
+.en-title{font-family:Georgia,"Times New Roman",serif;font-size:13px;letter-spacing:.05em;color:#9fb7c0;margin:0 0 18px}
+.hero-lead{font-size:16px;line-height:1.86;color:#cdd9dd;margin:0 0 20px;max-width:61ch}
+.hero-lead strong{color:#fff;font-weight:600}
+.tags{display:flex;flex-wrap:wrap;gap:8px;list-style:none;padding:0;margin:0}
+.tags li{font-size:11.5px;letter-spacing:.03em;color:#cfe0e4;border:1px solid rgba(255,255,255,.17);background:rgba(255,255,255,.04);padding:4px 10px;border-radius:2px}
+.hero-figure{margin:0;background:#f6f0e3;padding:9px 9px 7px;border-radius:2px;box-shadow:0 26px 70px rgba(0,0,0,.42);position:relative;transform:rotate(.45deg)}
+.hero-figure::before,.hero-figure::after{content:"+";position:absolute;color:#7b623f;font:14px/1 var(--mono);opacity:.7}
+.hero-figure::before{left:5px;top:3px}
+.hero-figure::after{right:6px;bottom:2px}
+.hero-figure img{display:block;width:100%;height:auto;background:#07131b;border:1px solid #d9cfbc}
+.hero-figure figcaption{color:#354752;font-size:11px;line-height:1.55;padding:9px 5px 3px;letter-spacing:.01em}
+.hero-figure figcaption b{color:#12212b}
+.kpi-band{display:grid;grid-template-columns:repeat(4,1fr);border-top:1px solid rgba(255,255,255,.15);margin-top:6px}
+.kpi{padding:22px 26px 26px 0;border-right:1px solid rgba(255,255,255,.12);min-width:0}
+.kpi:last-child{border-right:0}
+.kpi + .kpi{padding-left:26px}
+.kpi .src{font-size:10px;letter-spacing:.14em;text-transform:uppercase;color:#7f9ba6;margin-bottom:11px}
+.kpi .n{font-family:var(--num);font-size:clamp(28px,3.1vw,40px);line-height:1.05;font-weight:600;letter-spacing:-.02em;color:#fff;font-variant-numeric:tabular-nums;white-space:nowrap}
+.kpi .n small{font-family:var(--sans);font-size:12px;font-weight:400;color:#a9bdc4;letter-spacing:0;margin-left:5px}
+.kpi .label{font-size:12.5px;line-height:1.55;color:#c0d0d5;margin-top:11px;max-width:25ch}
+.hero-foot{display:flex;justify-content:space-between;gap:20px;font-size:10.5px;color:#819aa4;letter-spacing:.03em;padding:0 0 18px}
+.hero-foot span:last-child{text-align:right}
+.exec{border-top:1px solid rgba(255,255,255,.14);padding:20px 0 17px;display:grid;grid-template-columns:138px 1fr;gap:24px;align-items:start}
+.exec-label{font-size:10.5px;font-weight:700;letter-spacing:.16em;text-transform:uppercase;color:#e7a77e;padding-top:3px}
+.exec-label small{display:block;font-size:9px;font-weight:400;letter-spacing:.06em;color:#7f9ba6;text-transform:none;margin-top:4px}
+.exec-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:26px}
+.exec-item .k{font-size:10px;font-weight:700;letter-spacing:.12em;color:#9fb7c0;text-transform:uppercase;margin-bottom:6px}
+.exec-item p{margin:0;font-size:12.5px;line-height:1.7;color:#cdd9dd}
+.exec-item p b{color:#fff;font-weight:600}
+
+/* ---------- toc ---------- */
+.toc{position:sticky;top:0;z-index:40;background:rgba(244,241,232,.94);backdrop-filter:blur(12px);border-bottom:1px solid var(--line)}
+.toc .container{display:flex;align-items:center;justify-content:space-between;gap:22px;min-height:54px}
+.toc-title{font-family:var(--serif);font-weight:700;font-size:14px;letter-spacing:.01em;white-space:nowrap}
+.toc nav{display:flex;align-items:center;gap:22px;min-width:0}
+.toc nav a{font-size:12px;color:var(--muted);text-decoration:none;white-space:nowrap;padding:15px 0 13px;border-bottom:2px solid transparent;transition:.18s}
+.toc nav a:hover,.toc nav a.active{color:var(--ink);border-bottom-color:var(--orange)}
+.print-btn{border:1px solid var(--ink);background:transparent;color:var(--ink);font:600 11.5px/1 var(--sans);padding:8px 13px;border-radius:2px;cursor:pointer;white-space:nowrap;transition:.18s}
+.print-btn:hover{background:var(--ink);color:var(--paper)}
+
+/* ---------- sections ---------- */
+main{padding-bottom:30px}
+.chapter{padding:76px 0 8px;scroll-margin-top:58px}
+.chapter + .chapter{margin-top:56px}
+.chapter-head{display:grid;grid-template-columns:78px 1fr;gap:20px;align-items:start;border-top:2px solid var(--ink);padding-top:18px;margin-bottom:30px}
+.chapter-num{font-family:var(--num);font-size:12px;letter-spacing:.15em;color:var(--orange);font-weight:600;padding-top:7px}
+.chapter-head h2{font-family:var(--serif);font-weight:800;font-size:clamp(27px,3vw,39px);line-height:1.28;letter-spacing:-.015em;margin:0 0 8px}
+.chapter-head p{margin:0;color:var(--muted);max-width:74ch;font-size:14px}
+.thesis{font-family:var(--serif);font-weight:600;font-size:clamp(22px,2.55vw,32px);line-height:1.55;letter-spacing:-.01em;margin:0 0 30px;max-width:960px}
+.thesis em{font-style:normal;background:linear-gradient(transparent 64%,rgba(201,94,54,.24) 64%)}
+h3{font-family:var(--serif);font-weight:700;font-size:21px;line-height:1.4;margin:0 0 10px;letter-spacing:-.01em}
+h4{font-size:14.5px;margin:0 0 6px;font-weight:700}
+p{margin:0 0 12px}
+.lead-muted{color:var(--muted)}
+.small{font-size:12.5px;color:var(--muted);line-height:1.65}
+.tiny{font-size:11px;color:var(--muted);line-height:1.6}
+
+/* ---------- utility blocks ---------- */
+.panel{background:var(--card);border:1px solid var(--line);border-radius:3px;padding:24px 26px;box-shadow:var(--shadow);min-width:0}
+.panel.flat{box-shadow:none}
+.grid-2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px}
+.grid-3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.grid-4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px}
+.insight{border-left:3px solid var(--orange);background:#fff8f2;padding:14px 18px;font-size:14px;line-height:1.72;color:var(--ink-2);margin:18px 0 0}
+.insight b{color:var(--ink)}
+.tag{display:inline-flex;align-items:center;gap:6px;padding:3px 8px;font-size:10.5px;font-weight:700;letter-spacing:.05em;border-radius:2px;white-space:nowrap;line-height:1.5}
+.tag.live{color:var(--green);background:var(--green-soft)}
+.tag.mod{color:var(--steel);background:var(--blue-soft)}
+.tag.adj{color:#7b4b1f;background:var(--orange-soft)}
+.tag.limit{color:#75501f;background:#f5ebd8}
+.tag.ink{color:#fff;background:var(--ink)}
+.divider{height:1px;background:var(--line);margin:24px 0}
+.kicker{font-size:10.5px;font-weight:700;letter-spacing:.16em;text-transform:uppercase;color:var(--orange);margin:0 0 8px}
+
+/* ---------- metric cards ---------- */
+.metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:0;border:1px solid var(--line);background:var(--card)}
+.metric{padding:20px 22px;border-right:1px solid var(--line);min-width:0}
+.metric:last-child{border-right:0}
+.metric .n{font-family:var(--num);font-size:32px;line-height:1.05;font-weight:600;letter-spacing:-.02em;font-variant-numeric:tabular-nums;color:var(--ink);white-space:nowrap}
+.metric .n small{font-family:var(--sans);font-size:12px;font-weight:500;color:var(--muted);margin-left:3px;letter-spacing:0}
+.metric .l{font-size:12.5px;color:var(--muted);line-height:1.55;margin-top:8px}
+.metric .k{font-size:10px;letter-spacing:.12em;text-transform:uppercase;color:var(--orange);font-weight:700;margin-bottom:9px}
+.giant{font-family:var(--num);font-size:38px;line-height:1;font-weight:600;letter-spacing:-.02em}
+
+/* ---------- queue chart ---------- */
+.queue-wrap{margin-top:4px}
+.queue-bar{display:flex;height:46px;border:1px solid var(--line);background:#e9e2d5;padding:3px;gap:2px}
+.qseg{height:100%;display:flex;align-items:center;justify-content:center;color:#fff;font:600 11.5px/1 var(--num);min-width:2px;overflow:hidden;white-space:nowrap}
+.qseg.s1{background:var(--teal)} .qseg.s2{background:var(--steel)} .qseg.s3{background:#3f7086} .qseg.s4{background:#8c6b45} .qseg.s5{background:#b28b58} .qseg.s6{background:#8ca7b2} .qseg.s7{background:var(--orange)}
+.queue-axis{display:flex;justify-content:space-between;font-size:10.5px;color:var(--muted);margin-top:7px;letter-spacing:.03em}
+.queue-caption{display:flex;gap:14px;flex-wrap:wrap;font-size:11.5px;color:var(--muted);margin-top:10px}
+.swatch{display:inline-block;width:9px;height:9px;margin-right:5px;vertical-align:0}
+.table-wrap{overflow-x:auto}
+.data-table{width:100%;border-collapse:collapse;font-size:13px;line-height:1.55}
+.data-table th{background:#f0eadd;color:#3d4d57;font-weight:700;font-size:11px;letter-spacing:.05em;text-align:left;padding:9px 11px;border-bottom:1px solid var(--line);white-space:nowrap}
+.data-table td{padding:9px 11px;border-bottom:1px solid var(--line-soft);vertical-align:top}
+.data-table tr:last-child td{border-bottom:0}
+.data-table td.num,.data-table th.num{text-align:right;font-family:var(--num);font-variant-numeric:tabular-nums;white-space:nowrap}
+.data-table tr.total td{font-weight:700;background:#faf5ea}
+.data-table td.route{color:var(--muted);font-size:12.5px}
+
+/* ---------- gates ---------- */
+.gates{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.gate{background:var(--card);border:1px solid var(--line);padding:17px 18px 15px;position:relative;min-width:0;min-height:148px;display:flex;flex-direction:column}
+.gate::before{content:"";position:absolute;left:-1px;top:-1px;bottom:-1px;width:3px;background:var(--steel)}
+.gate.g-live::before{background:var(--teal)}
+.gate.g-adj::before{background:var(--orange)}
+.gate .gid{font-family:var(--num);font-size:11px;letter-spacing:.12em;color:var(--muted);display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}
+.gate h4{font-family:var(--serif);font-size:17px;line-height:1.35;margin:0 0 6px;font-weight:700}
+.gate p{font-size:12px;line-height:1.58;color:var(--muted);margin:0}
+.gate .gate-out{margin-top:auto;padding-top:9px;font-size:10.5px;letter-spacing:.03em;color:var(--ink-2);font-weight:600}
+.dot{width:6px;height:6px;border-radius:50%;display:inline-block;background:var(--muted)}
+.dot.live{background:var(--teal)} .dot.mod{background:var(--steel)} .dot.adj{background:var(--orange)}
+.principles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:0;border-top:1px solid var(--line);border-bottom:1px solid var(--line);margin-top:28px}
+.principle{padding:20px 22px 22px;border-right:1px solid var(--line);min-width:0}
+.principle:last-child{border-right:0}
+.principle .no{font:600 11px/1 var(--num);letter-spacing:.12em;color:var(--orange);margin-bottom:12px}
+.principle h4{font-family:var(--serif);font-size:17px;margin-bottom:6px}
+.principle p{font-size:12.5px;line-height:1.65;color:var(--muted);margin:0}
+.stack-strip{display:flex;flex-wrap:wrap;gap:6px;margin-top:16px}
+.stack-strip span{font-size:11px;color:var(--ink-2);background:var(--paper-2);border:1px solid var(--line);padding:4px 9px;border-radius:2px}
+
+/* ---------- evidence blocks ---------- */
+.evidence{background:var(--card);border:1px solid var(--line);border-radius:3px;margin-top:22px;box-shadow:var(--shadow);overflow:hidden}
+.ev-head{display:grid;grid-template-columns:auto 1fr auto;gap:18px;align-items:center;padding:20px 26px 17px;border-bottom:1px solid var(--line);background:linear-gradient(90deg,#fbf7ee,#fffdf8)}
+.ev-index{font-family:var(--num);font-size:11px;letter-spacing:.14em;color:var(--orange);font-weight:700;border:1px solid rgba(201,94,54,.38);padding:6px 9px;white-space:nowrap}
+.ev-head h3{margin:0;font-size:23px}
+.ev-meta{text-align:right;font-size:10.5px;color:var(--muted);line-height:1.55}
+.ev-body{padding:25px 26px 27px}
+.ev-grid{display:grid;grid-template-columns:1.05fr .95fr;gap:28px;align-items:start}
+.ev-grid.wide-left{grid-template-columns:1.18fr .82fr}
+.ev-grid.wide-right{grid-template-columns:.82fr 1.18fr}
+.stat-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0;border-top:1px solid var(--line);border-left:1px solid var(--line)}
+.stat{padding:14px 15px;border-right:1px solid var(--line);border-bottom:1px solid var(--line);min-width:0;background:#fffcf6}
+.stat .n{font-family:var(--num);font-size:24px;line-height:1.1;font-weight:600;font-variant-numeric:tabular-nums;letter-spacing:-.01em;white-space:nowrap}
+.stat .n small{font-family:var(--sans);font-size:11px;color:var(--muted);font-weight:500;margin-left:2px}
+.stat .l{font-size:11.5px;color:var(--muted);line-height:1.5;margin-top:4px}
+
+/* bar charts */
+.bar-stack{display:flex;height:34px;background:#efe8db;border:1px solid var(--line);padding:3px;gap:2px;margin:12px 0 8px}
+.bar-seg{display:flex;align-items:center;justify-content:center;color:#fff;font:600 11.5px/1 var(--num);white-space:nowrap;overflow:hidden}
+.bar-seg.ok{background:var(--teal)}
+.bar-seg.warn{background:#b3864d}
+.bar-seg.fail{background:var(--red)}
+.bar-legend{display:flex;flex-wrap:wrap;gap:14px;font-size:11.5px;color:var(--muted);margin-bottom:15px}
+.time-bars{display:grid;gap:9px;margin-top:14px}
+.time-row{display:grid;grid-template-columns:118px 1fr 70px;gap:10px;align-items:center;font-size:11.5px;color:var(--muted)}
+.time-track{height:14px;background:#eee6d8;border:1px solid var(--line);position:relative}
+.time-fill{height:100%;background:var(--steel)}
+.time-fill.alt{background:var(--orange)}
+.time-row b{font:600 11.5px/1 var(--num);color:var(--ink);text-align:right;white-space:nowrap}
+.mini-note{font-size:11.5px;line-height:1.65;color:var(--muted);margin-top:12px;padding-top:12px;border-top:1px dashed var(--line)}
+.mini-note b{color:var(--ink)}
+
+/* funnel */
+.funnel{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px;margin:6px 0 6px}
+.fstep{border:1px solid var(--line);background:#fbf7ee;padding:14px 13px 13px;position:relative;min-width:0}
+.fstep .n{font-family:var(--num);font-size:27px;line-height:1.05;font-weight:600;letter-spacing:-.02em;white-space:nowrap}
+.fstep .l{font-size:11.5px;color:var(--muted);line-height:1.55;margin-top:5px}
+.fstep .k{font-size:9.5px;letter-spacing:.12em;text-transform:uppercase;color:var(--orange);font-weight:700;margin-bottom:7px}
+.fstep.hot{background:#eef6f2;border-color:#bfd9cf}
+.fstep.warm{background:#fcf1e8;border-color:#e8cdbc}
+.fstep:not(:last-child)::after{content:"→";position:absolute;right:-11px;top:50%;transform:translateY(-50%);width:14px;height:14px;background:var(--card);color:var(--orange);z-index:2;font:700 13px/14px var(--sans);text-align:center}
+.footnotes{font-size:11.5px;color:var(--muted);line-height:1.7;margin-top:14px}
+.footnotes b{color:var(--ink)}
+.ev-rule{border-top:1px solid var(--line);margin:22px 0 17px}
+.subhead{display:flex;justify-content:space-between;align-items:baseline;gap:16px;margin:0 0 9px}
+.subhead h4{font-family:var(--serif);font-size:17px;margin:0}
+.subhead span{font-size:11px;color:var(--muted)}
+.check-list{list-style:none;margin:10px 0 0;padding:0}
+.check-list li{position:relative;padding:6px 0 6px 21px;font-size:12.8px;line-height:1.65;color:var(--ink-2);border-bottom:1px dashed var(--line-soft)}
+.check-list li:last-child{border-bottom:0}
+.check-list li::before{content:"";position:absolute;left:2px;top:13px;width:7px;height:7px;background:var(--orange);transform:rotate(45deg)}
+.check-list li b{font-weight:700}
+
+/* ---- coverage grid for ANSA verification ---- */
+.ansa-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:14px}
+.ansa-cell{border:1px solid var(--line);padding:13px 14px;background:#fbf7ee}
+.ansa-cell .n{font-family:var(--num);font-size:25px;font-weight:600;line-height:1.05}
+.ansa-cell .l{font-size:11.5px;color:var(--muted);margin-top:4px;line-height:1.5}
+
+/* ---- figures ---- */
+figure.shot{margin:0;background:#fff;border:1px solid var(--line);padding:9px 9px 7px}
+figure.shot img{display:block;width:100%;height:auto;background:#f4f6f7}
+figure.shot figcaption{font-size:11px;line-height:1.6;color:var(--muted);padding:8px 3px 2px}
+figure.shot figcaption b{color:var(--ink)}
+.fig-row{display:grid;grid-template-columns:1.15fr .85fr;gap:20px;align-items:start}
+.fig-row.eq{grid-template-columns:1fr 1fr}
+.metric-strip{display:grid;grid-template-columns:repeat(3,1fr);border-top:1px solid var(--line);border-left:1px solid var(--line);margin:16px 0 0}
+.metric-strip .ms{padding:12px 13px;border-right:1px solid var(--line);border-bottom:1px solid var(--line);background:#fffcf6}
+.metric-strip .n{font-family:var(--num);font-size:22px;font-weight:600;line-height:1.1;white-space:nowrap}
+.metric-strip .n small{font:500 10.5px var(--sans);color:var(--muted);margin-left:2px}
+.metric-strip .l{font-size:10.5px;color:var(--muted);line-height:1.45;margin-top:4px}
+
+/* ---------- boundary ---------- */
+.gate-table td:first-child{font-weight:700;white-space:nowrap}
+.gate-table td:last-child{white-space:nowrap}
+.verdict{display:inline-block;font-size:10.5px;font-weight:700;padding:2px 7px;border-radius:2px;white-space:nowrap}
+.verdict.ok{color:var(--green);background:var(--green-soft)}
+.verdict.part{color:var(--steel);background:var(--blue-soft)}
+.verdict.bound{color:#7a4a17;background:#f6ebd7}
+.boundary-grid{display:grid;grid-template-columns:1.02fr .98fr;gap:22px;align-items:start;margin-top:22px}
+.assumptions{margin:0;padding:0;list-style:none;counter-reset:assump}
+.assumptions li{position:relative;padding:0 0 16px 34px;counter-increment:assump;font-size:13px;line-height:1.68;color:var(--ink-2)}
+.assumptions li::before{content:counter(assump,decimal-leading-zero);position:absolute;left:0;top:1px;font:600 11px/1.8 var(--num);color:var(--orange);letter-spacing:.06em;border-bottom:1px solid var(--orange);width:22px}
+.assumptions li:last-child{padding-bottom:0}
+.assumptions li b{color:var(--ink)}
+
+.next{margin-top:28px;background:var(--navy);color:#e9f0ef;padding:26px 30px;display:grid;grid-template-columns:auto 1fr;gap:24px;align-items:center;position:relative;overflow:hidden}
+.next::after{content:"";position:absolute;right:-80px;top:-110px;width:320px;height:320px;border:1px solid rgba(255,255,255,.12);transform:rotate(45deg);pointer-events:none}
+.next .nl{font-size:10.5px;letter-spacing:.16em;text-transform:uppercase;color:#e7a77e;font-weight:700;white-space:nowrap;border-right:1px solid rgba(255,255,255,.2);padding-right:24px}
+.next p{margin:0;font-family:var(--serif);font-size:18px;line-height:1.6;color:#f4f1e7}
+.next p span{color:#f0b48d;white-space:nowrap}
+
+footer{margin-top:52px;border-top:1px solid var(--line);padding:24px 0 34px;color:var(--muted);font-size:11px;line-height:1.8}
+.footer-grid{display:flex;justify-content:space-between;align-items:flex-start;gap:28px}
+.footer-grid .fl{max-width:66ch}
+.footer-brand{font-family:var(--serif);font-weight:700;color:var(--ink);font-size:14px;letter-spacing:.04em;margin-bottom:4px}
+.footer-link{text-decoration:none;border-bottom:1px solid var(--line);white-space:nowrap}
+
+/* reveal */
+html.js .reveal{opacity:0;transform:translateY(14px);transition:opacity .65s ease,transform .65s ease}
+html.js .reveal.in{opacity:1;transform:none}
+
+/* ---------- responsive ---------- */
+@media(max-width:1020px){
+  .hero-grid{grid-template-columns:1fr;gap:30px;padding-top:38px}
+  .hero-figure{max-width:760px;transform:none}
+  .hero h1{font-size:clamp(34px,6vw,52px)}
+  .exec{grid-template-columns:1fr;gap:10px}
+  .exec-grid{grid-template-columns:1fr;gap:12px}
+  .toc nav{gap:15px}
+  .toc-title{display:none}
+  .ev-grid,.ev-grid.wide-left,.ev-grid.wide-right{grid-template-columns:1fr;gap:22px}
+  .boundary-grid{grid-template-columns:1fr}
+  .fig-row{grid-template-columns:1fr}
+}
+@media(max-width:860px){
+  .container{width:min(100% - 32px,1180px)}
+  .topbar .meta span:nth-child(2){display:none}
+  .toc nav{display:none}
+  .toc .container{min-height:50px}
+  .kpi-band{grid-template-columns:repeat(2,1fr)}
+  .kpi{padding:18px 16px 20px 0}
+  .kpi + .kpi{padding-left:0}
+  .kpi:nth-child(2){border-right:0;padding-left:18px}
+  .kpi:nth-child(3),.kpi:nth-child(4){border-top:1px solid rgba(255,255,255,.12);padding-top:18px}
+  .kpi:nth-child(4){padding-left:18px}
+  .hero-foot{flex-direction:column;gap:5px}
+  .hero-foot span:last-child{text-align:left}
+  .chapter{padding-top:56px}
+  .chapter + .chapter{margin-top:32px}
+  .chapter-head{grid-template-columns:1fr;gap:3px}
+  .chapter-num{padding-top:0}
+  .grid-2,.grid-3,.grid-4{grid-template-columns:1fr}
+  .metrics{grid-template-columns:repeat(2,1fr)}
+  .metric{border-bottom:1px solid var(--line)}
+  .metric:nth-child(2){border-right:0}
+  .metric:nth-child(3),.metric:nth-child(4){border-bottom:0}
+  .gates{grid-template-columns:1fr 1fr}
+  .principles{grid-template-columns:1fr 1fr}
+  .principle:nth-child(2){border-right:0}
+  .principle:nth-child(3),.principle:nth-child(4){border-top:1px solid var(--line)}
+  .ev-head{grid-template-columns:1fr;gap:7px;padding:17px 18px}
+  .ev-meta{text-align:left}
+  .ev-body{padding:19px 18px 21px}
+  .funnel{grid-template-columns:1fr}
+  .fstep:not(:last-child)::after{content:"↓";right:auto;left:22px;top:auto;bottom:-12px;width:14px;height:14px;line-height:14px;transform:none}
+  .ansa-grid{grid-template-columns:1fr}
+  .metric-strip{grid-template-columns:1fr 1fr}
+  .next{grid-template-columns:1fr;gap:12px;padding:22px}
+  .next .nl{border-right:0;padding-right:0;border-bottom:1px solid rgba(255,255,255,.2);padding-bottom:12px;display:inline-block}
+  .footer-grid{flex-direction:column;gap:12px}
+  .panel{padding:19px 17px}
+}
+@media(max-width:520px){
+  .hero h1{font-size:32px}
+  .tags li{font-size:10.5px}
+  .gates{grid-template-columns:1fr}
+  .principles{grid-template-columns:1fr}
+  .principle{border-right:0;border-bottom:1px solid var(--line)}
+  .principle:last-child{border-bottom:0}
+  .metric .n{font-size:27px}
+  .stat-list{grid-template-columns:1fr 1fr}
+  .time-row{grid-template-columns:100px 1fr 60px}
+}
+
+/* ---------- print / PDF ---------- */
+@page{size:A4;margin:10mm 10mm 10mm}
+@media print{
+  html,body{background:#fff !important}
+  body{font-size:8.8pt;line-height:1.5;print-color-adjust:exact;-webkit-print-color-adjust:exact}
+  .progress,.toc,.print-btn,.no-print{display:none !important}
+  .container{width:100%;max-width:none;padding:0}
+  p{margin:0 0 6px}
+  .topbar{background:#fff;color:#394a54;border-bottom:1px solid #bbb}
+  .topbar .container{padding:3px 0}
+  .brand{color:#12212b}
+  .brand-mark{border-color:var(--orange)} .brand-mark::after{background:var(--orange)}
+  .hero{background:#fff !important;color:var(--ink);border-bottom:2px solid var(--ink);overflow:visible}
+  .hero::after{display:none}
+  .hero-grid{grid-template-columns:1.1fr .9fr;gap:20px;padding:10px 0 10px}
+  .hero h1{font-size:22pt;color:var(--ink);margin:8px 0 6px;line-height:1.2}
+  .hero h1 em{color:var(--orange);background:linear-gradient(transparent 76%,rgba(201,94,54,.2) 76%)}
+  .en-title{color:var(--muted);margin-bottom:8px;font-size:8pt}
+  .eyebrow{color:var(--orange);font-size:8.5pt} .eyebrow::before{background:var(--orange)}
+  .hero-lead{color:#31434d;font-size:9pt;line-height:1.62;margin-bottom:8px}
+  .hero-lead strong{color:var(--ink)}
+  .tags li{color:var(--ink-2);border-color:#cfc5b4;background:#faf7f0;font-size:8pt}
+  .hero-figure{box-shadow:none;background:#f6f0e3;padding:5px;transform:none}
+  .hero-figure img{max-height:78mm;width:100%;object-fit:contain;background:#07131b}
+  .hero-figure figcaption{font-size:7.2pt;padding:5px 3px 1px;color:#4d5d66}
+  .kpi-band{border-top-color:#c9c0b0;margin-top:3px}
+  .kpi{padding:9px 10px 10px 0;border-right-color:#d3cabb}
+  .kpi + .kpi{padding-left:10px}
+  .kpi .src{color:var(--muted);margin-bottom:4px;font-size:6.4pt}
+  .kpi .n{color:var(--ink);font-size:21pt}
+  .kpi .n small{color:var(--muted)}
+  .kpi .label{color:#40515b;font-size:7.4pt;margin-top:5px;line-height:1.42}
+  .e2-foot{display:none !important}
+  .hero-foot{color:var(--muted);font-size:7pt;padding-bottom:4px}
+  .exec{grid-template-columns:112px 1fr;gap:14px;padding:8px 0 7px;border-top-color:#c9c0b0}
+  .exec-label{color:var(--orange);font-size:7.5pt;padding-top:1px}
+  .exec-label small{color:var(--muted);font-size:6.4pt}
+  .exec-grid{gap:14px}
+  .exec-item .k{color:var(--muted);font-size:6.8pt;margin-bottom:2px}
+  .exec-item p{color:#31434d;font-size:7.8pt;line-height:1.5}
+  .exec-item p b{color:var(--ink)}
+  main{padding-bottom:0}
+  section.chapter{padding:0;margin-top:0 !important;scroll-margin-top:0}
+  section.chapter + section.chapter{break-before:page}
+  main > section.chapter:first-child{break-before:page}
+  .chapter-head{grid-template-columns:48px 1fr;gap:9px;border-top-width:1.5px;padding-top:6px;margin-bottom:10px}
+  .chapter-head h2{font-size:18.5pt;margin-bottom:2px;line-height:1.24}
+  .chapter-head p{font-size:8pt;line-height:1.5}
+  .chapter-num{font-size:7pt;padding-top:2px;line-height:1.45}
+  .thesis{font-size:13pt;line-height:1.42;margin-bottom:11px}
+  .panel{padding:11px 12px;box-shadow:none}
+  .grid-2{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+  .grid-3{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+  .grid-4{grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+  .giant{font-size:22pt}
+  .metric .n{font-size:16pt}
+  .metric .l{font-size:7.2pt}
+  .metric-strip{grid-template-columns:repeat(3,1fr);margin-top:7px;break-inside:avoid}
+  .metric-strip .ms{padding:6px 7px}
+  .metric-strip .n{font-size:12pt}
+  .metric-strip .l{font-size:6.8pt}
+  .queue-bar{height:30px}
+  .queue-axis,.queue-caption{font-size:7pt}
+  .queue-caption{gap:8px;margin-top:6px}
+  .data-table{font-size:7.4pt;line-height:1.42}
+  .data-table th{padding:4px 5px;font-size:6.6pt}
+  .data-table td{padding:4px 5px}
+  .data-table td.route{font-size:6.9pt}
+  .data-table tr{break-inside:avoid}
+  .gates{grid-template-columns:repeat(3,1fr);gap:7px}
+  .gate{min-height:0;padding:8px 9px 7px;break-inside:avoid}
+  .gate h4{font-size:10pt;margin-bottom:2px}
+  .gate p{font-size:7.2pt;line-height:1.42}
+  .gate .gid{font-size:6.8pt;margin-bottom:4px}
+  .gate .gate-out{font-size:6.8pt;padding-top:5px}
+  .principles{grid-template-columns:repeat(4,1fr);margin-top:13px}
+  .principle{padding:9px 9px 10px}
+  .principle .no{margin-bottom:6px}
+  .principle h4{font-size:9.5pt;margin-bottom:3px}
+  .principle p{font-size:7.2pt;line-height:1.42}
+  .stack-strip{margin-top:7px;gap:4px}
+  .stack-strip span{font-size:7pt;padding:3px 6px}
+  .small,.insight,.footnotes,.mini-note{font-size:7.5pt;line-height:1.48}
+  .insight{padding:7px 9px;margin-top:8px}
+  h3,h4,.subhead{break-after:avoid}
+  h3{font-size:12pt}
+  .evidence{margin-top:9px;box-shadow:none;break-inside:auto}
+  .ev-head{padding:8px 11px 7px;gap:9px;grid-template-columns:auto 1fr auto;break-inside:avoid;break-after:avoid}
+  .ev-head h3{font-size:12pt;line-height:1.3}
+  .ev-index{font-size:6.8pt;padding:3px 5px}
+  .ev-meta{font-size:6.6pt}
+  .ev-body{padding:10px 12px 11px}
+  .ev-grid,.ev-grid.wide-left,.ev-grid.wide-right{grid-template-columns:1.06fr .94fr !important;gap:16px}
+  .stat-list{grid-template-columns:1fr 1fr;break-inside:avoid}
+  .stat{padding:7px 8px}
+  .stat .n{font-size:14pt}
+  .stat .l{font-size:7pt}
+  .ansa-grid{grid-template-columns:repeat(3,1fr);gap:6px;break-inside:avoid}
+  .ansa-cell{padding:7px}
+  .ansa-cell .n{font-size:14pt}
+  .ansa-cell .l{font-size:6.9pt}
+  .funnel{grid-template-columns:repeat(3,1fr);gap:6px;break-inside:avoid}
+  .fstep{padding:7px 8px 6px}
+  .fstep .n{font-size:14pt}
+  .fstep .l{font-size:6.9pt}
+  .fstep:not(:last-child)::after{display:none}
+  .ev-rule{margin:10px 0 8px}
+  .subhead{margin-bottom:6px}
+  .subhead h4{font-size:10.5pt}
+  .subhead span{font-size:6.8pt}
+  .check-list li{font-size:7.8pt;line-height:1.5;padding:5px 0 5px 17px}
+  .check-list li::before{top:10px;width:6px;height:6px}
+  input,button{display:none}
+  figure.shot{padding:5px;break-inside:avoid}
+  figure.shot img{height:57mm;width:100%;object-fit:contain;background:#f4f6f7}
+  figure.shot figcaption{font-size:6.9pt;padding:4px 2px 1px;line-height:1.45}
+  .fig-row{gap:11px;grid-template-columns:1.12fr .88fr}
+  .boundary-grid{grid-template-columns:1.02fr .98fr;gap:12px;margin-top:8px}
+  .boundary-grid .panel{padding:9px 10px}
+  .boundary-grid h3{font-size:11pt;margin-bottom:7px}
+  .boundary-grid .kicker{margin-bottom:4px}
+  .assumptions li{font-size:7.35pt;line-height:1.43;padding:0 0 5px 22px}
+  .assumptions li::before{font-size:6.8pt;width:18px}
+  .boundary-grid .check-list li{font-size:7.35pt;line-height:1.45;padding:4px 0 4px 15px}
+  .boundary-grid .check-list li::before{top:9px;width:5px;height:5px}
+  .gate-table{font-size:7.1pt}
+  .gate-table td{padding:3px 5px}
+  .next{margin-top:8px;padding:8px 12px;grid-template-columns:auto 1fr;gap:10px;break-inside:avoid}
+  .next p{font-size:10pt;line-height:1.5}
+  .next .nl{font-size:6.8pt;border-right:1px solid rgba(255,255,255,.2);border-bottom:0;padding:0 11px 0 0}
+  footer{display:none !important}
+  .footer-grid{flex-direction:row}
+  html.js .reveal{opacity:1 !important;transform:none !important}
+  .no-break{break-inside:avoid}
+}
+@media(prefers-reduced-motion:reduce){
+  html{scroll-behavior:auto}
+  html.js .reveal{opacity:1;transform:none;transition:none}
+}
+</style>
+</head>
+<body>
+<div class="progress" id="progress" aria-hidden="true"></div>
+
+<!-- ================= TOP BAR ================= -->
+<div class="topbar">
+  <div class="container">
+    <a class="brand" href="#top" aria-label="CAEWeave 工程案例"><span class="brand-mark" aria-hidden="true"></span><span>CAEWeave</span></a>
+    <div class="meta">
+      <span>Engineering Portfolio · Case 01</span>
+      <span>BIW Pre-processing</span>
+      <span>2026.12.27</span>
+    </div>
+  </div>
+</div>
+
+<!-- ================= HERO ================= -->
+<header class="hero" id="top">
+  <div class="container">
+    <div class="hero-grid">
+      <div>
+        <div class="eyebrow">BIW Pre-processing · Engineering Automation</div>
+        <h1>从 553 份总装 CAD<br>到<em>可审计</em>的白车身前处理</h1>
+        <p class="en-title">Automated BIW Pre-processing with Traceable Engineering QA</p>
+        <p class="hero-lead">把 553 份 CATIA 文件变成可交付、可回读、可追责的白车身有限元前处理模型，难点不只是“把零件划成壳”。本案例将输入审计、工程分类、5 mm 中面网格、多工艺连接与独立验收组织成 <strong>G0–G9 十个门禁阶段</strong>，用真实运行记录说明每一步如何被验证、哪些结论仍不能被外推。</p>
+        <ul class="tags" aria-label="核心能力">
+          <li>BIW 前处理</li><li>ANSA 24.1.2 / IAP</li><li>Python 自动化</li><li>Nastran / OptiStruct</li><li>工程质量门禁</li>
+        </ul>
+      </div>
+      <figure class="hero-figure">
+        <img src="img/01_all_ansa.png" alt="ANSA 24.1.2 中实际打开 all.ansa 的白车身总装几何视图" width="1080" height="766">
+        <figcaption><b>ANSA 24.1.2 实载。</b>2026-12-27 独立会话只读打开 all.ansa：540 个目标部件 + 13 个连接参考部件 + 1 个辅助容器，共 446,912 个几何面、1,070,227 条拓扑连接。</figcaption>
+      </figure>
+    </div>
+    <div class="kpi-band" aria-label="关键结果">
+      <div class="kpi">
+        <div class="src">Input integrity · 本轮实测</div>
+        <div class="n">553<small>/ 553</small></div>
+        <div class="label">CATIA 文件 SHA-256 全量复算一致，索引、QA 与交付文件无缺失。</div>
+      </div>
+      <div class="kpi">
+        <div class="src">ANSA actual load · 本轮实测</div>
+        <div class="n">540<small>+ 13</small></div>
+        <div class="label">540 个目标部件与 13 个连接参考库硬隔离；实测 554 个 ANSAPART 完全守恒。</div>
+      </div>
+      <div class="kpi">
+        <div class="src">5 mm batch · 2026-12-13</div>
+        <div class="n">96.1<small>%</small></div>
+        <div class="label">389 件钣金交付 374 件、61 min、156 万壳单元；15 件失败全部保留诊断。</div>
+      </div>
+      <div class="kpi">
+        <div class="src">Connection FE · 2026-12-05</div>
+        <div class="n">4,721</div>
+        <div class="label">焊点出 FE（4,468 ACM + 253 RBE2 兜底），0 自由节点；胶粘另有 359 个 ACM 接头。</div>
+      </div>
+    </div>
+    <div class="exec">
+      <div class="exec-label">Executive brief<small>30 秒读懂本案例</small></div>
+      <div class="exec-grid">
+        <div class="exec-item"><div class="k">01 · 问题</div><p><b>540 个目标实例</b>、44 组重复叶级件号、9 个非恒等位姿、3,751 条参考 Body——任何一处混用都会在连接阶段被放大。</p></div>
+        <div class="exec-item"><div class="k">02 · 方法</div><p><b>G0–G9 十阶段门禁</b>：每阶段只接收可回读、可追溯的产物；失败项、缺配与强制假设全部保留在台账。</p></div>
+        <div class="exec-item"><div class="k">03 · 结果</div><p>本轮 <b>553/553 文件与 ANSA 实载数量守恒</b>；389 件 5 mm 批次 96.1% 交付；4,721 个焊点出 FE；25 件副车架完成求解闭环。</p></div>
+      </div>
+    </div>
+    <div class="hero-foot">
+      <span>口径说明：前两项为本轮输入审计；批处理与连接为明确标注日期的模块级实测，不等同于 553 件整车 G2–G8 验收结论。</span>
+      <span>原始 CAD / 求解 deck / 零件号未随本页公开</span>
+    </div>
+  </div>
+</header>
+
+<!-- ================= TOC ================= -->
+<div class="toc" id="toc">
+  <div class="container">
+    <div class="toc-title">白车身前处理 · 工程案例</div>
+    <nav aria-label="页面目录">
+      <a href="#problem" class="active">01 工程难题</a>
+      <a href="#method">02 方法与门禁</a>
+      <a href="#evidence">03 实测证据</a>
+      <a href="#closure">04 闭环验证</a>
+      <a href="#boundary">05 验收与边界</a>
+    </nav>
+    <button class="print-btn" type="button" onclick="window.print()">打印 / 导出 PDF</button>
+  </div>
+</div>
+
+<main class="container">
+
+<!-- ================= 01 PROBLEM ================= -->
+<section class="chapter reveal" id="problem">
+  <div class="chapter-head">
+    <div class="chapter-num">01 / PROBLEM</div>
+    <div>
+      <h2>白车身前处理的真正风险，<br>是错误被总装放大</h2>
+      <p>单件失败可以重跑；一个错误位姿、一个重复件号合并、一次“看似自动”的缺配，会在总装和连接阶段变成批量返工。先把问题看清楚，再谈自动化。</p>
+    </div>
+  </div>
+
+  <p class="thesis">同一个项目里有四种完全不同的“数量”：<em>文件、实例、参考 Body、几何连接体</em>。把它们相加或互相替代，是前处理统计失真的最常见来源。</p>
+
+  <div class="grid-4" style="margin-bottom:22px">
+    <div class="panel flat">
+      <div class="kicker">01 · 文件</div>
+      <div class="giant">553</div>
+      <p class="small" style="margin:8px 0 0">553 份 CATPart + 1 份 CATProduct。<br>逐文件重新计算 SHA-256。</p>
+    </div>
+    <div class="panel flat">
+      <div class="kicker">02 · 目标实例</div>
+      <div class="giant">540</div>
+      <p class="small" style="margin:8px 0 0">O 186 · B 349 · G 5。<br>按实例管理，不按件号合并。</p>
+    </div>
+    <div class="panel flat">
+      <div class="kicker">03 · 参考 Body</div>
+      <div class="giant">3,751</div>
+      <p class="small" style="margin:8px 0 0">焊接 3,498 · 胶接 253。<br>源 QA 度量记录，不是物理接头数。</p>
+    </div>
+    <div class="panel flat">
+      <div class="kicker">04 · 几何连接体</div>
+      <div class="giant">6,943</div>
+      <p class="small" style="margin:8px 0 0">焊点 5,792 · 缝焊 268 · 胶粘 883。<br>候选几何，不等于 FE 实现。</p>
+    </div>
+  </div>
+
+  <div class="grid-2" style="align-items:stretch">
+    <div class="panel">
+      <div class="kicker">Routing proposal · 2026-12-26 预审</div>
+      <h3 style="margin-bottom:6px">540 个目标件，7 条工程去向</h3>
+      <p class="small" style="margin-bottom:16px">预审只给出分流建议，所有行都保持“待工程审定”。队列数量守恒：395 + 51 + 46 + 8 + 29 + 5 + 6 = 540；13 个参考库另列，不混入结构分母。</p>
+      <div class="queue-wrap">
+        <div class="queue-bar" role="img" aria-label="540 个目标件的预审分流：结构候选 395、螺栓 51、紧固接口 46、套类 8、非结构 29、固定玻璃 5、名称待核 6">
+          <div class="qseg s1" style="width:73.15%">395</div>
+          <div class="qseg s2" style="width:9.44%">51</div>
+          <div class="qseg s3" style="width:8.52%">46</div>
+          <div class="qseg s4" style="width:1.48%"></div>
+          <div class="qseg s5" style="width:5.37%">29</div>
+          <div class="qseg s6" style="width:0.93%"></div>
+          <div class="qseg s7" style="width:1.11%"></div>
+        </div>
+        <div class="queue-axis"><span>0</span><span>目标实例 540</span><span>+ 参考库 13 = 553</span></div>
+        <div class="queue-caption">
+          <span><i class="swatch" style="background:var(--teal)"></i>结构候选 395</span>
+          <span><i class="swatch" style="background:var(--steel)"></i>螺栓 / 螺柱 51</span>
+          <span><i class="swatch" style="background:#3f7086"></i>紧固接口 46</span>
+          <span><i class="swatch" style="background:#8c6b45"></i>套类 8</span>
+          <span><i class="swatch" style="background:#b28b58"></i>非结构 29</span>
+          <span><i class="swatch" style="background:#8ca7b2"></i>玻璃 5</span>
+          <span><i class="swatch" style="background:var(--orange)"></i>名称待核 6</span>
+        </div>
+      </div>
+      <div class="table-wrap" style="margin-top:15px">
+        <table class="data-table">
+          <thead><tr><th>预审队列</th><th class="num">件数</th><th>去向与工程判断</th></tr></thead>
+          <tbody>
+            <tr><td>结构候选</td><td class="num">395</td><td class="route">逐件测壁厚、形状、载荷路径与材料，再定壳 / 实体 / 等效</td></tr>
+            <tr><td>螺栓 / 螺柱候选</td><td class="num">51</td><td class="route">贯通螺栓、焊接螺柱、单侧接口，结合真实孔轴判断</td></tr>
+            <tr><td>紧固接口候选</td><td class="num">46</td><td class="route">螺母、垫圈、铆钉等，确认接口角色与同轴复用</td></tr>
+            <tr><td>套类待核</td><td class="num">8</td><td class="route">导套、螺套、螺纹衬套；金属件与橡胶件分流</td></tr>
+            <tr><td>非结构待核</td><td class="num">29</td><td class="route">堵塞、泡沫、外饰等，确认结构或连接影响后再取舍</td></tr>
+            <tr><td>固定玻璃</td><td class="num">5</td><td class="route">先锁定模型范围，再决定是否建玻璃及胶接</td></tr>
+            <tr><td>名称待核</td><td class="num">6</td><td class="route">名称不足，必须人工确认几何与装配关系</td></tr>
+            <tr class="total"><td>目标小计</td><td class="num">540</td><td>另有 13 个连接参考库单独管理</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div style="display:grid;gap:16px;align-content:start">
+      <div class="panel">
+        <div class="kicker">Identity &amp; pose</div>
+        <h3 style="margin-bottom:8px">四个不能省略的工程约束</h3>
+        <ul class="check-list">
+          <li><b>44 组重复叶级件号，覆盖 159 个实例。</b>同一叶级件号可能是左右侧或不同安装位置，必须按实例保留独立身份。</li>
+          <li><b>9 个非恒等总装位姿 O116–O124。</b>变换只在总装实例上施加一次，并用三点以上非共线几何证据核验；不把旧 deck 的 Z 偏移套回源 CAD。</li>
+          <li><b>目标与参考硬隔离。</b>R001 为胶接参考，R002–R013 为焊接参考；参考几何只进入连接提取，任何一件都不得进入结构壳网格。</li>
+          <li><b>自动分类不等于工程结论。</b>名称优先级、小加强件、焊接螺母/螺柱、玻璃立柱与金属套，必须结合功能、几何和接口二次审定。</li>
+        </ul>
+      </div>
+      <div class="insight">
+        <b>工程判断：</b>如果第一步不能把“文件—实例—参考 Body—物理接头—FE 元素”五层身份分开，后面所有覆盖率都会失去意义。自动化首先要保护的是<b>身份</b>，不是速度。
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ================= 02 METHOD ================= -->
+<section class="chapter reveal" id="method">
+  <div class="chapter-head">
+    <div class="chapter-num">02 / METHOD</div>
+    <div>
+      <h2>十个交接门，<br>把“看起来完成”变成“可以验收”</h2>
+      <p>每一阶段都有明确的输入、产物和放行条件；下一阶段只读上一阶段的审核结果。门禁不是增加报表，而是把返工拦在成本最低的位置。</p>
+    </div>
+  </div>
+
+  <p class="thesis">自动化负责<em>吞吐</em>，工程判断负责<em>边界</em>；<br>二者的接口，是一份可回读、可定位、可复算的证据。</p>
+
+  <div class="gates">
+    <div class="gate g-live"><div class="gid"><span>G0 · INPUT</span><span class="dot live"></span></div><h4>输入清点与位姿</h4><p>文件 SHA、CATProduct / all.ansa 实载、实例映射、非恒等位姿核验。</p><div class="gate-out">产物：inventory · pose_map<br>本轮实测通过</div></div>
+    <div class="gate"><div class="gid"><span>G1 · SCOPE</span><span class="dot mod"></span></div><h4>工程分类与范围</h4><p>逐件用途、载荷路径与接口判断；固定玻璃、非结构与未知项单独审查。</p><div class="gate-out">产物：part_ledger · scope<br>540 行预审完成，待工程审定</div></div>
+    <div class="gate"><div class="gid"><span>G2 · PILOT</span><span class="dot mod"></span></div><h4>网格试点与冻结</h4><p>5 mm 预设、PSHELL 壁厚、孔翻边与救援策略；冻结 mpar / qual 哈希。</p><div class="gate-out">产物：pilot · settings<br>5 mm 体系已固化</div></div>
+    <div class="gate g-live"><div class="gid"><span>G3 · BATCH</span><span class="dot live"></span></div><h4>批量中面网格</h4><p>只接收审核后的壳路线；逐件导出、回读、体积 / 质量与连通性检查。</p><div class="gate-out">产物：mesh · QA · ledger<br>389 件批次 96.1% 交付</div></div>
+    <div class="gate"><div class="gid"><span>G4 · RESCUE</span><span class="dot mod"></span></div><h4>疑难件分层救援</h4><p>Skin 修复 → Casting middle / autosurf → 人工中面 / 局部重网格 / 实体或等效。</p><div class="gate-out">产物：rescue · 前后对照<br>失败件保持 unresolved</div></div>
+    <div class="gate g-adj"><div class="gid"><span>G5 · ASSEMBLY</span><span class="dot adj"></span></div><h4>裸结构装配</h4><p>保持跨件节点独立；全局 ID、PID / MID 映射与源实例一一对应。</p><div class="gate-out">产物：05_structure.ansa/.nas<br>25 件副车架闭环验证</div></div>
+    <div class="gate g-live"><div class="gid"><span>G6 · EXTRACT</span><span class="dot live"></span></div><h4>连接几何提取</h4><p>独立会话扫描 R001–R013；点焊、缝焊、胶接按形状、位置与连续性分流。</p><div class="gate-out">产物：reference_ledger<br>381 个壳 deck 提取实测</div></div>
+    <div class="gate g-live"><div class="gid"><span>G7 · REALIZE</span><span class="dot live"></span></div><h4>连接 FE 实现</h4><p>ACM / RBE3、缝焊、胶接、螺栓、衬套；逐家族回读并核对前序连接保留。</p><div class="gate-out">产物：joint_ledger · FE IDs<br>焊点 4,721 / 胶粘 359 实测</div></div>
+    <div class="gate g-adj"><div class="gid"><span>G8–G9 · ACCEPT</span><span class="dot adj"></span></div><h4>独立验收与展示</h4><p>空会话重开、deck 独立读回、solver data check / smoke；指标从 QA 回算。</p><div class="gate-out">产物：acceptance · 案例页<br>门禁协议 + 副车架求解闭环</div></div>
+  </div>
+  <p class="footnotes" style="margin-top:11px">状态说明：绿色点为本轮或历史全量实测；蓝色点为预审 / 方法固化；橙色点为相邻案例闭环验证。<b>各模块实测不自动等于 553 件整车通过 G2–G8。</b>每个证据的适用范围在 §03–§05 逐项标明。</p>
+
+  <div class="principles">
+    <div class="principle"><div class="no">P1</div><h4>先身份，后几何</h4><p>源实例、ANSAPART、PID、GRID / EID 与连接 FE ID 全程可逆映射；重复件号不合并，参考几何不混入。</p></div>
+    <div class="principle"><div class="no">P2</div><h4>只信回读</h4><p>API 返回码不是成功判据。导出文件存在且非空、节点 / 单元 / 属性可读回，才允许进入下一阶段。</p></div>
+    <div class="principle"><div class="no">P3</div><h4>失败不消失</h4><p>失败件、缺配、层数不匹配、强制胶厚都保留在台账里；分母不缩小，异常有位置、有原因、有下一步。</p></div>
+    <div class="principle"><div class="no">P4</div><h4>假设必须显式</h4><p>材料、连接直径、胶厚、刚性焊缝和缺失对偶件逐条标注；工程可接受性不由脚本 exit code 决定。</p></div>
+  </div>
+
+  <div class="panel flat" style="margin-top:22px;border-style:dashed">
+    <div class="kicker" style="margin-bottom:10px">Toolchain · 技术栈</div>
+    <div class="stack-strip" style="margin-top:0">
+      <span>Python 3.10+</span><span>ANSA 24.1.2（IAP / Python API）</span><span>Nastran / OptiStruct 2020</span><span>22 个 MCP 工具</span><span>13 个工程 Skill</span><span>离线测试 + 实机测试分层</span><span>JSON / CSV 证据台账</span>
+    </div>
+    <p class="small" style="margin:13px 0 0">CAEWeave 将确定性的 Python 工作流、ANSA IAP 连接器、质量门禁与技能文档组织成可复用工具链。连接器与求解器验证分离：离线测试不占用 ANSA / OptiStruct 许可；真实模型证据单独记录版本与运行条件。</p>
+  </div>
+</section>
+
+<!-- ================= 03 EVIDENCE ================= -->
+<section class="chapter reveal" id="evidence">
+  <div class="chapter-head">
+    <div class="chapter-num">03 / EVIDENCE</div>
+    <div>
+      <h2>三类实测证据：<br>输入、网格、连接分别如何被钉住</h2>
+      <p>每一类都同时给出分子、分母、失败项和计量单位。看一个百分比之前，先看它是从哪一层数据算出来的。</p>
+    </div>
+  </div>
+
+  <!-- ===== E1 input ===== -->
+  <article class="evidence">
+    <div class="ev-head">
+      <div class="ev-index">EVIDENCE 01</div>
+      <h3>输入审计：553 份文件，540 个目标，13 个参考</h3>
+      <div class="ev-meta">2026-12-27 · 本轮实测<br>inventory.py --verify-sha</div>
+    </div>
+    <div class="ev-body">
+      <div class="ev-grid">
+        <div>
+          <p>清点脚本对 553 份 CATPart 与 1 份 CATProduct 重新计算 SHA-256，并与交付索引逐项比对；随后在全新的 ANSA 24.1.2 会话中只读打开 all.ansa，核对实际部件树、几何量和参考库数量。索引、哈希与 ANSA 三者相互独立，必须同时成立。</p>
+          <div class="stat-list">
+            <div class="stat"><div class="n">553/553</div><div class="l">CATPart 哈希一致；0 条错误</div></div>
+            <div class="stat"><div class="n">44 / 159</div><div class="l">重复叶级件号组 / 覆盖实例数</div></div>
+            <div class="stat"><div class="n">9</div><div class="l">非恒等位姿实例 O116–O124，单列为复核项</div></div>
+            <div class="stat"><div class="n">0</div><div class="l">索引、QA 与交付清单差异</div></div>
+          </div>
+          <div class="insight"><b>结论：</b>输入是完整的，但仍不是“可直接建模”的。文件一致只证明数据没有丢；工程分类、位姿和参考角色仍要逐项审定。</div>
+        </div>
+        <div>
+          <div class="subhead"><h4>ANSA 24.1.2 实载核对</h4><span>只读；不修改 / 不保存</span></div>
+          <div class="ansa-grid">
+            <div class="ansa-cell"><div class="n">554</div><div class="l">ANSAPART 总数<br>= 540 目标 + 13 参考 + 1 辅助</div></div>
+            <div class="ansa-cell"><div class="n">446,912</div><div class="l">几何面 FACE</div></div>
+            <div class="ansa-cell"><div class="n">1,070,227</div><div class="l">拓扑连接 CONS</div></div>
+            <div class="ansa-cell"><div class="n">186 / 349 / 5</div><div class="l">目标部件 O / B / G 实测数</div></div>
+            <div class="ansa-cell"><div class="n">13</div><div class="l">参考库部件<br>1 胶接 + 12 焊接</div></div>
+            <div class="ansa-cell"><div class="n">0</div><div class="l">GRID / SHELL / SOLID<br>纯几何库，无 FE</div></div>
+          </div>
+          <div class="mini-note"><b>为什么在 ANSA 里再查一次：</b>CSV 索引与 QA 只能证明源交付自洽；打开实际数据库才能发现部件丢失、命名错位或导入遗漏。本次实测部件计数完全守恒，排除了“只读索引就当作已导入”的假阳性。</div>
+        </div>
+      </div>
+    </div>
+  </article>
+
+  <!-- ===== E2 mesh ===== -->
+  <article class="evidence">
+    <div class="ev-head">
+      <div class="ev-index">EVIDENCE 02</div>
+      <h3>5 mm 批量网格：96.1% 的交付率，以及被留下的 15 件</h3>
+      <div class="ev-meta">2026-12-13 · 历史全量批处理<br>389 个钣金输入 · ANSA 24.1.2</div>
+    </div>
+    <div class="ev-body">
+      <div class="ev-grid wide-left">
+        <div>
+          <div class="subhead"><h4>389 件输入的去向</h4><span>交付率 = 374 / 389 = 96.1%</span></div>
+          <div class="bar-stack" role="img" aria-label="389 件钣金批处理：374 件通过交付，11 件抽中面失败，4 件导出回读失败">
+            <div class="bar-seg ok" style="width:96.14%">374 交付</div>
+            <div class="bar-seg warn" style="width:2.83%" title="Skin 失败 11 件">11</div>
+            <div class="bar-seg fail" style="width:1.03%" title="导出回读失败 4 件">4</div>
+          </div>
+          <div class="bar-legend">
+            <span><i class="swatch" style="background:var(--teal)"></i>通过检查并交付 374</span>
+            <span><i class="swatch" style="background:#b3864d"></i>抽中面失败 11</span>
+            <span><i class="swatch" style="background:var(--red)"></i>导出回读未通过 4</span>
+          </div>
+          <p class="small">通过检查的 374 个 deck 共 <b>1,560,823</b> 个壳单元，<b>374/374</b> 为单连通块、0 碎块；单元边长中位数 <b>4.89 mm</b>（p05–p95：4.69–5.05 mm），与 5.0 mm 目标一致。失败 15 件没有被改写成“排除件”，仍有独立记录和诊断路径。</p>
+          <div class="time-bars" aria-label="并行效率：单进程累计 3.9 小时对比 6 进程墙钟 61 分钟">
+            <div class="time-row"><span>单进程累计</span><div class="time-track"><div class="time-fill" style="width:100%"></div></div><b>3.9 h</b></div>
+            <div class="time-row"><span>6 进程墙钟</span><div class="time-track"><div class="time-fill alt" style="width:26.1%"></div></div><b>61 min</b></div>
+          </div>
+          <p class="mini-note">61 min = 主批 52 min + 5 件大板补跑 9 min；相对 14,026 s 单进程累计，6 进程<b>加速 3.8×</b>（并行效率 63%），平均吞吐 6.4 件/min。单件中位 17.0 s，P90 87.7 s，最长 341 s。</p>
+        </div>
+        <div>
+          <div class="metrics" style="grid-template-columns:1fr 1fr;border:1px solid var(--line)">
+            <div class="metric"><div class="k">交付</div><div class="n">374<small>/389</small></div><div class="l">96.1% 进入交付目录</div></div>
+            <div class="metric" style="border-right:0"><div class="k">总耗时</div><div class="n">61<small>min</small></div><div class="l">6 workers · 3.8× 加速</div></div>
+            <div class="metric" style="border-top:1px solid var(--line);border-bottom:0"><div class="k">壳单元</div><div class="n">1.56<small>M</small></div><div class="l">374 个 deck 回读合计</div></div>
+            <div class="metric" style="border-top:1px solid var(--line);border-bottom:0;border-right:0"><div class="k">连通性</div><div class="n">374<small>/374</small></div><div class="l">单连通块、0 碎块</div></div>
+          </div>
+          <h4 style="margin:18px 0 2px;font-family:var(--serif);font-size:16px">两项把“假失败”还原的工程判断</h4>
+          <ul class="check-list">
+            <li><b>门禁阈值必须取自项目 .ansa_qual。</b>先用文档示例 2.5 / 7.5 mm 跑 9 个试点全部误判；改用项目标准的 0.5 / 15.0 mm 后，真正缺陷才被留下。比标准更严会把合规圆角塌陷判成坏网格。</li>
+            <li><b>看门狗不是越短越好。</b>尾段 5 件 80k–100k 单元的大板需要 143–341 s；在 6 进程下 240 s 无输出被误杀。改为 2 workers / 900 s 单独重跑，5 件全部通过。批量建议 stall 600–900 s，或 8 核机器压到 4 workers。</li>
+          </ul>
+          <div class="insight" style="font-size:13px"><b>96.1% 比 100% 更可信：</b>被拒件中真实存在 0.001–0.003 mm 碎边与 2 单元碎块（2 个实例，旧批次曾放行）；新门禁把它们抓了出来。一个会把真缺陷放行的 100%，不是工程指标。</div>
+        </div>
+      </div>
+      <p class="footnotes e2-foot"><b>测试：</b>Xeon E5-2667 v3（8 核 16 线程）/ 64 GB RAM / ANSA 24.1.2 / 项目 5MM 预设。389 与 395 的输入口径差异见 §05。</p>
+    </div>
+  </article>
+
+  <!-- ===== E3 connections ===== -->
+  <article class="evidence">
+    <div class="ev-head">
+      <div class="ev-index">EVIDENCE 03</div>
+      <h3>连接 FE：把“建了多少个”拆成四层可核对的数量</h3>
+      <div class="ev-meta">2026-12-05 · 全量连接实测<br>381 个壳 deck 装配 · 6,943 个参考几何体</div>
+    </div>
+    <div class="ev-body">
+      <p>连接自动化最容易犯的错，是把参考 Body 数量、ANSA connection 数量和实际求解器 FE 数量混在一起。本案例把每一步拆开：<b>候选几何 → 可配对 → 实际 connection → 导出 deck 中的 FE</b>；每一层都有分子、分母和未实现原因。</p>
+
+      <div class="ev-rule"></div>
+      <div class="subhead"><h4>A · 点焊：4,721 个 FE，砖数逐点等于层数减一</h4><span>候选 5,792 → 进入建模 4,734 → 实际 FE 4,721</span></div>
+      <div class="funnel">
+        <div class="fstep"><div class="k">Reference scan</div><div class="n">5,792</div><div class="l">参考库几何候选。<br>CAD 熔核块为 8 mm，不是设计直径。</div></div>
+        <div class="fstep"><div class="k">Second plate found</div><div class="n">4,734</div><div class="l">1,068 个在目标件模型内没有第二块板；配对件不在范围内，不是建模错误。</div></div>
+        <div class="fstep hot"><div class="k">FE realized</div><div class="n">4,721</div><div class="l">4,468 个 ACM（CHEXA + RBE3）+ 253 个 RBE2 兜底；13 个无精确层数匹配，保留异常。</div></div>
+      </div>
+      <div class="table-wrap" style="margin-top:14px">
+        <table class="data-table">
+          <thead><tr><th>实际板层</th><th class="num">FE 接头</th><th class="num">ACM</th><th class="num">RBE2 兜底</th><th class="num">CHEXA 砖</th><th class="num">期望砖数</th><th>砖数校验</th></tr></thead>
+          <tbody>
+            <tr><td>2T</td><td class="num">2,621</td><td class="num">2,542</td><td class="num">79</td><td class="num">2,542</td><td class="num">2,542</td><td>一致</td></tr>
+            <tr><td>3T</td><td class="num">1,812</td><td class="num">1,702</td><td class="num">110</td><td class="num">3,404</td><td class="num">3,404</td><td>一致</td></tr>
+            <tr><td>4T</td><td class="num">279</td><td class="num">222</td><td class="num">57</td><td class="num">666</td><td class="num">666</td><td>一致</td></tr>
+            <tr><td>5T</td><td class="num">9</td><td class="num">2</td><td class="num">7</td><td class="num">8</td><td class="num">8</td><td>一致</td></tr>
+            <tr class="total"><td>合计</td><td class="num">4,721</td><td class="num">4,468</td><td class="num">253</td><td class="num">6,620</td><td class="num">6,620</td><td>0 失配</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="footnotes"><b>校验证据：</b>每个 n 层接头恰好生成 n−1 块砖：2,542×1 + 1,702×2 + 222×3 + 2×4 = <b>6,620</b>。导出 deck 读回 CHEXA 6,620、RBE3 44,352、RBE2 253、PSOLID 4（按层分组），自由 GRID = 0、CHEXA 畸形 = 0、PSOLID→MAT1 悬空 = 0。焊点直径采用建模默认 <b>D = 6 mm</b>；对比 D = 8 mm 时 ACM 降至 4,375、RBE2 增至 346，因此 6 mm 的选择及来源被明确记录，而不是把 CAD 块尺寸直接当熔核直径。</p>
+
+      <div class="ev-rule"></div>
+      <div class="subhead"><h4>B · 胶粘：893 个参考体，359 个 ACM 接头，146 个强制胶厚逐条留痕</h4><span>403 个双板候选 → 392 个装入双板 → 359 个实现</span></div>
+      <div class="funnel">
+        <div class="fstep"><div class="k">Adhesive candidates</div><div class="n">893</div><div class="l">结构胶 273 · 胶块 127 · 隔震胶 3 进入双板候选；其余 490 个体无第二块板或附近无节点。</div></div>
+        <div class="fstep"><div class="k">Two-plate pair</div><div class="n">403</div><div class="l">82 个仅单侧板，408 个在 9–34 mm 内没有网格节点；配对件不在 540 件集内。</div></div>
+        <div class="fstep warm"><div class="k">FE realized</div><div class="n">359</div><div class="l">6,481 个胶层实体、RBE3 19,011、RBE2 237；0 自由节点、0 畸形砖，最终塌陷砖 0。</div></div>
+      </div>
+      <div class="ev-rule"></div>
+      <div class="grid-2" style="gap:24px">
+        <div>
+          <h4 style="font-family:var(--serif);font-size:17px;margin-bottom:4px">胶层实体与卡片读回</h4>
+          <table class="data-table">
+            <thead><tr><th>导出 deck 项目</th><th class="num">实测</th><th>说明</th></tr></thead>
+            <tbody>
+              <tr><td>胶层实体</td><td class="num">6,481</td><td>CHEXA 4,168 + CPENTA 2,313</td></tr>
+              <tr><td>RBE3</td><td class="num">19,011</td><td>上下板面连接</td></tr>
+              <tr><td>RBE2</td><td class="num">237</td><td>兜底 / 辅助接口，单独计数</td></tr>
+              <tr><td>自由 GRID</td><td class="num">0</td><td>无悬空节点</td></tr>
+              <tr><td>PSOLID 材料闭合</td><td class="num">3 / 3</td><td>胶层属性指向 MAT1</td></tr>
+              <tr><td>最终塌陷砖</td><td class="num">0</td><td>强制胶厚后</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div>
+          <h4 style="font-family:var(--serif);font-size:17px;margin-bottom:4px">被显式记录的 0.3 mm</h4>
+          <p class="small">按初始 shell gap 生成时，392 个双板连接中有 <b>146 个连接、676 块砖</b>的厚度小于 0.01 mm（两中面重合导致）。处理不是全局改容差，而是只对这 146 个连接重建连接 FE，并强制 <b>0.3 mm</b> 间隙：</p>
+          <div class="metric-strip" style="grid-template-columns:repeat(4,1fr)">
+            <div class="ms"><div class="n">146</div><div class="l">强制间隙连接</div></div>
+            <div class="ms"><div class="n">146/146</div><div class="l">重建成功</div></div>
+            <div class="ms"><div class="n">0</div><div class="l">重建后塌陷</div></div>
+            <div class="ms"><div class="n">0.162–2.184</div><div class="l">重建后厚度范围 mm<br>中位 0.691</div></div>
+          </div>
+          <p class="mini-note">强制胶厚是一个建模决定，不是实现细节；它和胶材料假设（E = 2,000 MPa、ν = 0.4、ρ = 1.2×10⁻⁹ t/mm³）一起进入异常与假设台账。其余连接保持各自 shell gap，未做全局统一。</p>
+        </div>
+      </div>
+      <div class="insight"><b>工程结论：</b>能解释 1,068 个缺第二块板、13 个层数不匹配、490 个无法配对的胶体、146 个强制胶厚，比只报一个“连接成功率”更能证明模型可信。所有未实现项都能在几何台账里重新找到，而不是从统计中消失。</div>
+      <p class="footnotes"><b>口径提示：</b>本节连接 FE 来自 2026-12-05 全量连接实测（381 个壳 deck / 361 个 part / 1,591,934 个壳单元）；它验证的是连接模块与装配结果，不是当前 553 件输入的 G6/G7 最终台账。5T 仅 9 个样本，代表性有限，已单列。</p>
+    </div>
+  </article>
+</section>
+
+<!-- ================= 04 CLOSURE ================= -->
+<section class="chapter reveal" id="closure">
+  <div class="chapter-head">
+    <div class="chapter-num">04 / CLOSURE</div>
+    <div>
+      <h2>闭环验证：<br>25 件副车架，从网格走到 51,424 N·m/deg</h2>
+      <p>前处理是否可信，最终要在求解器里闭环。这里用同一工具链的 25 件副车架案例验证“网格 → 连接 → 求解 → 独立读回”的完整链路；它不是 553 件 BIW，但证明流程不是只停在导出文件。</p>
+    </div>
+  </div>
+
+  <p class="thesis">导出文件只是<em>中间产物</em>；<br>可回读、可求解、可解释的模型才是交付。</p>
+
+  <div class="fig-row">
+    <figure class="shot">
+      <img src="img/02_subframe_mesh.png" alt="25 件副车架 5 mm 中面壳网格 ANSA 截图" width="1080" height="780">
+      <figcaption><b>图 1 · 副车架 5 mm 中面壳网格（ANSA 原生）。</b>25 个钣金实例全部通过导出回读；最终 66,214 个壳单元，四边形比例 94.97%。</figcaption>
+    </figure>
+    <div class="panel">
+      <div class="kicker">Adjacent closed-loop case · 2026-12-25</div>
+      <h3 style="margin-bottom:8px">从零件到刚度，同一条证据链</h3>
+      <p class="small">副车架 25 件全部为同一套工具链独立处理：5 mm 中面网格、焊缝、紧固件孔环、装配和线性静力求解。它验证了下游求解器对前处理产物的接受度，也暴露并修复了初始 2 处狭长三角形。</p>
+      <div class="metric-strip" style="grid-template-columns:repeat(2,1fr);margin-top:12px">
+        <div class="ms"><div class="n">25<small>/25</small></div><div class="l">单件网格读回通过</div></div>
+        <div class="ms"><div class="n">66,214</div><div class="l">最终壳单元；94.97% 四边形</div></div>
+        <div class="ms"><div class="n">146</div><div class="l">已实现焊缝（133 条 + 13 补充分段）</div></div>
+        <div class="ms"><div class="n">31 → 21</div><div class="l">紧固件轴线 → 独立孔环接口</div></div>
+        <div class="ms"><div class="n">760<small>N·m</small></div><div class="l">施加扭矩（±500 N 力偶）</div></div>
+        <div class="ms"><div class="n">0.1172<small>mm</small></div><div class="l">最大位移</div></div>
+      </div>
+      <div class="insight" style="margin-top:14px"><b>求解结果：</b>扭转刚度 <b>51,424 N·m/deg</b>；支座反力矩相对误差 3.32×10⁻⁸；求解器质量错误 0、推荐范围外警告 21 个。</div>
+    </div>
+  </div>
+
+  <div class="fig-row eq" style="margin-top:20px">
+    <figure class="shot">
+      <img src="img/03_subframe_torsion.png" alt="副车架扭转位移云图，变形放大 100 倍" width="1080" height="780">
+      <figcaption><b>图 2 · 扭转位移模量云图（变形放大 100×）。</b>由最终 OptiStruct PCH 节点位移与壳网格后处理生成；颜色表示位移模量，不是示意图。</figcaption>
+    </figure>
+    <div class="panel flat">
+      <div class="kicker">What this closes</div>
+      <h3 style="margin-bottom:8px">闭环解决了三个问题</h3>
+      <ul class="check-list">
+        <li><b>卡片可读：</b>导出 deck 被独立求解器接受，材料、属性、连接卡片没有悬空引用。</li>
+        <li><b>模型可解：</b>4 个安装孔全约束、左右各两个摆臂孔施加 ±500 N 垂向力，得到 760 N·m 扭矩和 51,424 N·m/deg，反力矩闭合。</li>
+        <li><b>修复可追踪：</b>初次求解发现 2 处狭长三角形，局部处理后最终 0 质量错误；21 个超推荐范围警告保留并说明，不通过改阈值消除。</li>
+      </ul>
+      <p class="mini-note"><b>边界：</b>本例采用统一钢材 E = 210 GPa、ν = 0.30、ρ = 7.85×10⁻⁹ t/mm³，刚性焊缝与刚性孔环是明确建模假设；它验证的是工具链闭环，不是某个量产车型的性能结论。</p>
+    </div>
+  </div>
+</section>
+
+<!-- ================= 05 BOUNDARY ================= -->
+<section class="chapter reveal" id="boundary">
+  <div class="chapter-head">
+    <div class="chapter-num">05 / BOUNDARY</div>
+    <div>
+      <h2>把可验证的写清楚，<br>也把不能外推的留在桌面上</h2>
+      <p>一份可信的工程案例，不以“全部通过”作为叙事目标；每个结论都带有适用范围、证据与边界。以下门禁表与口径说明，是本页所有数字的使用说明书。</p>
+    </div>
+  </div>
+
+  <div class="table-wrap panel flat" style="padding:0;border-radius:3px">
+    <table class="data-table gate-table">
+      <thead><tr><th style="width:17%">验收门</th><th style="width:31%">最终接受条件（计划 §6）</th><th style="width:38%">本案例已落地的证据</th><th style="width:14%">适用判定</th></tr></thead>
+      <tbody>
+        <tr><td>输入 / 范围</td><td>553 文件索引对应无缺失；540 目标与 13 参考分别登记；非恒等位姿有独立证据</td><td>553/553 SHA 一致；ANSA 实测 554 ANSAPART = 540 + 13 + 1；9 个位姿实例已单列，作为专项复核项</td><td><span class="verdict ok">本轮通过</span></td></tr>
+        <tr><td>属性 / 材料</td><td>所有有效壳 T&gt;0，属性与材料引用有效；假设材料明确标记</td><td>批处理与连接 deck 均做属性 / 材料回读；项目材料表仍为待核状态，历史连接批的钢 / 胶参数是明确建模假设</td><td><span class="verdict part">模块级</span></td></tr>
+        <tr><td>几何与质量</td><td>按冻结 .ansa_qual 输出全指标；无零面积、负体积或重复单元</td><td>389 件批：374 交付、374/374 单连通块、edge_p50 中位 4.89 mm；15 件失败全部保留</td><td><span class="verdict ok">批次实测</span></td></tr>
+        <tr><td>连接</td><td>FE 可读回、真实对偶板、层数 / 缝长 / 胶厚可核对；未实现可定位</td><td>4,721 焊点 FE、6,620 砖 = Σ(n−1)；359 胶粘 ACM、6,481 砖；146 强制胶厚、0 最终塌陷</td><td><span class="verdict ok">批次实测</span></td></tr>
+        <tr><td>全局 deck</td><td>无悬空引用、ID 冲突、重复从属 DOF；跨家族保留前序连接</td><td>焊点 / 胶粘 deck 回读：自由节点 0、材料闭合、砖数校验；副车架全链装配求解 0 质量错误</td><td><span class="verdict ok">已验证</span></td></tr>
+        <tr><td>闭环求解</td><td>独立重开并读回；solver data check / smoke 通过，反力闭合</td><td>25 件副车架：25/25 网格、760 N·m、51,424 N·m/deg、质量错误 0、反力矩误差 3.32×10⁻⁸</td><td><span class="verdict ok">副车架闭环</span></td></tr>
+        <tr><td>553 件整车</td><td>540 个目标实例完成 G2–G8 并签发 verified / conditional / blocked</td><td>本案例窗口内未执行整车全链重建；不以模块实测、历史批次或 Model3 deck 替代</td><td><span class="verdict bound">明确边界</span></td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="boundary-grid">
+    <div class="panel">
+      <div class="kicker">Reading the numbers · 口径说明</div>
+      <h3 style="margin-bottom:12px">六个容易误读的地方</h3>
+      <ol class="assumptions">
+        <li><b>389 与 395 不是同一口径。</b>389 是 2026-12-13 历史 `01_钣金件` 批处理输入；395 是 2026-12-26 新预审的结构候选，包含对焊接板、螺母等角色复核后的调整。两者分别计算、分别引用。</li>
+        <li><b>3,751、6,943、4,721 不是同一层数量。</b>3,751 是源 QA 的参考 Body 度量记录；6,943 是连接几何体分流清单；4,721 是实际导出 FE。它们之间不能相加，也不能互相替代。</li>
+        <li><b>all.ansa 是纯几何库。</b>本次 ANSA 只读载入 446,912 个面、1,070,227 条 CONS，GRID / SHELL / SOLID 均为 0；因此它只用于实例与几何审计，不作为网格或求解验收依据。</li>
+        <li><b>材料与连接参数含建模假设。</b>历史连接批使用钢 E = 210,000 MPa / ν = 0.3 / ρ = 7.85×10⁻⁹ t/mm³、胶 E = 2,000 MPa / ν = 0.4 / ρ = 1.2×10⁻⁹ t/mm³；焊点 D = 6 mm 为默认建模直径；这些均不是项目材料表结论。</li>
+        <li><b>0.3 mm 胶厚是局部强制处理。</b>仅对 146 个初始塌陷连接重建，重建后厚度范围 0.162–2.184 mm、中位 0.691 mm；其余连接保持原 shell gap。所有强制记录可回查，不能被解读为设计胶厚。</li>
+        <li><b>5T 样本只有 9 个。</b>9 个中 2 个 ACM、7 个 RBE2 兜底；5T 代表性有限，任何外推到更大规模都要重新验证。</li>
+      </ol>
+    </div>
+
+    <div>
+      <div class="panel">
+        <div class="kicker">Evidence levels · 证据分级</div>
+        <h3 style="margin-bottom:12px">三类证据，三种使用方式</h3>
+        <div style="display:grid;gap:10px">
+          <div style="border:1px solid var(--line);padding:13px 15px;background:#fbf7ee">
+            <div style="display:flex;justify-content:space-between;gap:10px;align-items:center;margin-bottom:4px"><b>本轮实测 · 2026-12-27</b><span class="tag live">可直接引用</span></div>
+            <p class="small" style="margin:0">553/553 文件哈希、540 + 13 实例、ANSA 实载 554 个 ANSAPART 与几何统计；只读会话，不保存源库。</p>
+          </div>
+          <div style="border:1px solid var(--line);padding:13px 15px;background:#fbf7ee">
+            <div style="display:flex;justify-content:space-between;gap:10px;align-items:center;margin-bottom:4px"><b>模块实测 · 2026-12-05 / 12-13 / 12-25</b><span class="tag mod">带日期与口径</span></div>
+            <p class="small" style="margin:0">389 件批处理、381 deck 点焊 / 胶粘连接、25 件副车架闭环。可证明流程有效性与规模行为，不冒充 553 件整车验收。</p>
+          </div>
+          <div style="border:1px solid var(--line);padding:13px 15px;background:#fbf7ee">
+            <div style="display:flex;justify-content:space-between;gap:10px;align-items:center;margin-bottom:4px"><b>下一里程碑 · 553 件整车</b><span class="tag limit">不外推</span></div>
+            <p class="small" style="margin:0">540 个目标实例的 G2–G8 全链重建与整车求解验收，最终按 verified / conditional / blocked 签发。当前不宣称已完成。</p>
+          </div>
+        </div>
+      </div>
+      <div class="panel" style="margin-top:16px">
+        <div class="kicker">Method &amp; attribution</div>
+        <h3 style="margin-bottom:10px">补充假设与图像来源</h3>
+        <ul class="check-list">
+          <li><b>信息补全：</b>计划尚未包含本轮 553 件 G2–G8 验收包，本页只采用已发生的真实运行记录，并按日期与范围分层展示；未用预测值填补缺口。</li>
+          <li><b>脱敏与图像：</b>公开页仅保留 1 张本轮 ANSA 几何截图与 2 张已公开副车架案例图；图 1 为 2026-12-27 实际 ANSA 视图，图 2、3 为 2026-12-25 的 ANSA 网格与真实 PCH 位移后处理，不是生成图。原始 CAD、deck、零件号与本地路径不出现在本页。</li>
+          <li><b>复算原则：</b>所有百分比由分子 / 分母直接得出；所有单元与节点计数来自导出 deck 回读或 ANSA 实体查询，不用 GUI 连接数替代 FE 数。</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <div class="next">
+    <div class="nl">Next milestone</div>
+    <p>把已经固化的输入审计、批处理、连接与验收门禁，完整推进到 540 个目标实例的整车闭环，并按 <span>verified / conditional / blocked</span> 签发实际状态。</p>
+  </div>
+
+  <footer>
+    <div class="footer-grid">
+      <div class="fl">
+        <div class="footer-brand">CAEWeave · 白车身前处理工程案例</div>
+        <div>指标口径见 §05；结构化数据见 <span class="mono">data/summary.json</span>。本页可离线打开，无外部依赖。</div>
+      </div>
+      <div style="text-align:right">
+        <div>2026.12.27 · Engineering Portfolio</div>
+        <div><a class="footer-link" href="https://github.com/supergalileo/CAEWeave" target="_blank" rel="noopener">github.com/supergalileo/CAEWeave</a></div>
+      </div>
+    </div>
+  </footer>
+</section>
+
+</main>
+
+<script>
+(function(){
+  var doc=document.documentElement;
+  doc.classList.add('js');
+  var progress=document.getElementById('progress');
+  var links=Array.prototype.slice.call(document.querySelectorAll('.toc nav a'));
+  var sections=links.map(function(a){return document.querySelector(a.getAttribute('href'));});
+  function onScroll(){
+    var y=window.scrollY||window.pageYOffset||0;
+    var h=doc.scrollHeight-window.innerHeight;
+    progress.style.width=(h>0?Math.min(100,Math.max(0,y/h*100)):0)+'%';
+    var cur=0;
+    for(var i=0;i<sections.length;i++){
+      if(sections[i] && sections[i].getBoundingClientRect().top<=140) cur=i;
+    }
+    links.forEach(function(a,i){a.classList.toggle('active',i===cur);});
+  }
+  window.addEventListener('scroll',onScroll,{passive:true});
+  window.addEventListener('resize',onScroll);
+  onScroll();
+  var els=document.querySelectorAll('.reveal');
+  if('IntersectionObserver' in window){
+    var io=new IntersectionObserver(function(entries){
+      entries.forEach(function(e){if(e.isIntersecting){e.target.classList.add('in');io.unobserve(e.target);}});
+    },{threshold:0.06});
+    els.forEach(function(el){io.observe(el);});
+  }else{
+    els.forEach(function(el){el.classList.add('in');});
+  }
+})();
+</script>
+</body>
+</html>

@@ -211,6 +211,8 @@ def cmd_candidates(a):
             continue
         scored.append(dict(pid=pid, t=t, dK=dk, dK_per_kg=per))
     pos = [s for s in scored if s["dK"] > 0]
+    zero = [s for s in scored if s["dK"] == 0]
+    neg = [s for s in scored if s["dK"] < 0]
     if not pos and not a.allow_negative:
         die("没有一件的 dK>0（加厚不变刚）。这通常是符号/载荷方向问题：先确认 response_sign，"
             "或用 --allow-negative 强制按 |dK| 排序（不建议）")
@@ -223,14 +225,15 @@ def cmd_candidates(a):
         meta=os.path.abspath(a.meta) if a.meta else None,
         k0=k0, n_dv=meta.get("n_dv"), top=a.top,
         baseline_checked=checked, unverified=unverified,
-        candidates=picked, negative_filtered=len(scored) - len(pos))
+        candidates=picked, negative_filtered=len(neg), zero_filtered=len(zero),
+        negative_pids=[s["pid"] for s in neg], zero_pids=[s["pid"] for s in zero])
     save_plan(a.plan, plan)
 
     print("候选件（按 |dK|/kg 排序，取前 %d）：" % a.top)
     for s in picked:
         print("  PID %5d t=%.2f  dK=%+9.1f N·m/deg/mm  %+8.1f per kg"
               % (s["pid"], s["t"], s["dK"], s["dK_per_kg"]))
-    print("（过滤掉 dK<=0 的 %d 件）" % (len(scored) - len(pos)))
+    print("（过滤掉 dK<=0 的 %d 件：负 %d、零 %d）" % (len(neg) + len(zero), len(neg), len(zero)))
     if not checked:
         print("  !! 基线一致性未核对：" + "；".join(unverified))
         print("  !! G1 门禁会一直标红，除非补上 k0 并重跑 candidates")

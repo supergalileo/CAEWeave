@@ -62,6 +62,14 @@ compact block ≤60 mm → fastener, everything else → sheet. `_parts.csv` car
 class, the reason (依据) and the bbox so every decision can be audited and
 overruled.
 
+On mixed assemblies with a BOM, reconcile the geometry-based weld queue against
+the BOM before extracting any seam. A structural steel sleeve or curved spacer
+can have exactly the same cylindrical-face signature as a bead. Route that
+instance to structural meshing and retain the classification override and its
+interface evidence. Composite rubber mount names such as 橡胶轴承 and 橡胶胶套
+belong to the bushing family. The Casting batch and folder entry points accept
+both CATPart and STEP files. Use copied mesh and quality presets for Casting runs.
+
 **`11_solid` is name-only on purpose.** A bounding box cannot tell a 1 mm deep
 drawn panel (100 × 80 × 60) from a 60 mm casting with the same box, so a
 geometry rule here would misfile every stamped box. The real test is the wall

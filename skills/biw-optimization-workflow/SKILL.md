@@ -28,7 +28,16 @@ metadata:
 单独的灵敏度、密度图和 G3 加强板任务分别使用 `biw-thickness-sensitivity`、
 `biw-overlay-topology`、`biw-reinforcement-patch`。
 
-## 四道门
+## 全车钣金加强位置筛选
+
+当任务是让求解器在全车钣金中寻找加强位置，优先走 **G0 → 钣金归属核查 → G2 → 设计师交接**。
+沿用已核实的 G0 模型和工况，直接使用 [叠层拓扑技能](../biw-overlay-topology/SKILL.md) 的
+`selection=sheet_metal`。G1 排名只可作为解读参考。不要运行下方局部路线的
+`candidates`、`overlay-config`、`gate --stage all` 或要求 G1 的报告流程。
+逐项对照 G0 的模型、工况号、边界、单位和扭矩，复核全车范围、体积分数、求解可行性和密度分布。
+以位置建议和设计师交接清单结束。无需生成加强板、连接模型或 R1，不能声称真实增刚效果。
+
+## 局部候选路线的门禁
 
 | 门 | 判据 | 不过怎么办 |
 |---|---|---|
@@ -149,6 +158,12 @@ python skills/biw-overlay-topology/scripts/build_overlay.py out/overlay.json
 - `check-config` 比对配置字段，**不验节点是否真的存在，也不会遍历 deck 的实际 SPC/LOAD 卡**——
   节点号打错但四个都错成一样时，它和 1% 门禁都不响，只能靠 `scan_rbe2` 出图确认。
 - 门槛 1%（基线一致性）是工程取值，没有在多个车型上标定过。
+
+## 位移云图
+
+用 `scripts/displacement_scale.py` 中的 `div_color(Uz / vmax)` 同时绘制节点和色条。
+同工况的对比图共用正的 `vmax`，从负极值到零再到正极值依次为蓝、白、红。
+独立运行目录应随绘图脚本一起保存此模块。发布前核对零点两侧均接近白色。
 
 ## 参考
 

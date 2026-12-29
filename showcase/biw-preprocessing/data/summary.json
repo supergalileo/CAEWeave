@@ -1,0 +1,210 @@
+{
+  "schema": "caeweave/biw-preprocessing/1",
+  "title": "从 553 份总装 CAD 到可审计的白车身前处理",
+  "subtitle": "Automated BIW Pre-processing with Traceable Engineering QA",
+  "date": "2026-12-27",
+  "positioning": "engineering portfolio case; every metric is tied to its verification scope",
+  "inventory_audit": {
+    "verified_on": "2026-12-27",
+    "source_catia_parts": 553,
+    "source_assembly_products": 1,
+    "sha256_recomputed_files": 554,
+    "sha256_mismatches": 0,
+    "inventory_pass": true,
+    "target_instances": 540,
+    "target_prefix": {
+      "O": 186,
+      "B": 349,
+      "G": 5
+    },
+    "connection_reference_libraries": 13,
+    "reference_body_measurements": {
+      "total": 3751,
+      "weld": 3498,
+      "adhesive": 253
+    },
+    "repeated_leaf_codes": {
+      "groups": 44,
+      "instances": 159
+    },
+    "non_identity_instances": {
+      "count": 9,
+      "ids": [
+        "O116",
+        "O117",
+        "O118",
+        "O119",
+        "O120",
+        "O121",
+        "O122",
+        "O123",
+        "O124"
+      ]
+    },
+    "routing_queues": {
+      "structure_candidate": 395,
+      "bolt_candidate": 51,
+      "hardware_interface_review": 46,
+      "nonstructural_review": 29,
+      "sleeve_review": 8,
+      "unknown_review": 6,
+      "glass_scope_review": 5,
+      "connection_reference": 13
+    },
+    "target_routing_status": "routing proposal; all 540 target rows require engineering sign-off"
+  },
+  "reference_scan_2026_12_05": {
+    "connection_bodies_total": 6943,
+    "spot_candidates": 5792,
+    "seam_candidates": 268,
+    "adhesive_candidates": 883,
+    "note": "geometric scan of the 13 reference libraries; candidate counts are not physical joint or FE counts"
+  },
+  "ansa_session_check": {
+    "verified_on": "2026-12-27",
+    "software": "ANSA 24.1.2",
+    "file": "all.ansa",
+    "ansapart_total": 554,
+    "target_parts": 540,
+    "target_prefix": {
+      "O": 186,
+      "B": 349,
+      "G": 5
+    },
+    "reference_parts": 13,
+    "auxiliary_parts": 1,
+    "faces": 446912,
+    "cons": 1070227,
+    "fe_grids": 0,
+    "fe_shells": 0,
+    "fe_solids": 0,
+    "note": "read-only inspection in a fresh ANSA session; geometry-only database, not saved"
+  },
+  "mesh_batch_2026_12_13": {
+    "input_parts": 389,
+    "delivered_parts": 374,
+    "delivery_rate_pct": 96.1,
+    "skin_failed": 11,
+    "verify_failed": 4,
+    "target_mm": 5,
+    "workers": 6,
+    "wall_minutes": 61,
+    "main_batch_minutes": 52,
+    "rerun_minutes": 9,
+    "single_process_cumulative_seconds": 14026,
+    "parallel_speedup": 3.8,
+    "throughput_parts_per_min": 6.4,
+    "per_part_seconds": {
+      "median": 17.0,
+      "p90": 87.7,
+      "max": 341
+    },
+    "delivered_shell_elements": 1560823,
+    "single_component_parts": "374/374",
+    "edge_p50_mm": {
+      "median": 4.89,
+      "p05": 4.69,
+      "p95": 5.05
+    },
+    "quality_standard": "project 5MM.ansa_mpar and 5MM.ansa_qual",
+    "scope_note": "historical 01_sheet batch; differs from the 395 structure candidates in the 2026-12-26 preflight"
+  },
+  "spot_weld_2026_12_05": {
+    "reference_candidates": 5792,
+    "attached_to_second_plate": 4734,
+    "no_second_plate_in_540_scope": 1068,
+    "fe_realized": 4721,
+    "acm_realized": 4468,
+    "rbe2_fallback": 253,
+    "layer_mismatch_retained": 13,
+    "by_layer": {
+      "2T": {"fe": 2621, "acm": 2542, "rbe2": 79, "bricks": 2542},
+      "3T": {"fe": 1812, "acm": 1702, "rbe2": 110, "bricks": 3404},
+      "4T": {"fe": 279, "acm": 222, "rbe2": 57, "bricks": 666},
+      "5T": {"fe": 9, "acm": 2, "rbe2": 7, "bricks": 8}
+    },
+    "deck_elements": {
+      "chexa": 6620,
+      "rbe3": 44352,
+      "rbe2": 253,
+      "psolid": 4,
+      "free_grid": 0
+    },
+    "spot_diameter_mm": 6.0,
+    "diameter_source": "modeling default; CAD nugget blocks are 8 mm",
+    "assembly_input": "381 shell decks / 361 parts / 1,591,934 shells"
+  },
+  "adhesive_2026_12_05": {
+    "reference_bodies": 893,
+    "two_plate_candidates": 403,
+    "by_class": {
+      "struct": 273,
+      "patch": 127,
+      "foam": 3
+    },
+    "single_side_plate": 82,
+    "no_nearby_mesh_nodes": 408,
+    "connections_created": 402,
+    "two_plates_loaded": 392,
+    "acm_realized": 359,
+    "deck_elements": {
+      "bricks_total": 6481,
+      "chexa": 4168,
+      "cpenta": 2313,
+      "rbe3": 19011,
+      "rbe2": 237,
+      "free_grid": 0
+    },
+    "collapsed_gap": {
+      "threshold_mm": 0.01,
+      "connections_before": 146,
+      "bricks_before": 676,
+      "forced_gap_mm": 0.3,
+      "connections_after": 146,
+      "collapsed_after": 0,
+      "thickness_after_mm": {
+        "min": 0.162,
+        "median": 0.691,
+        "max": 2.184
+      }
+    },
+    "material_assumption": {
+      "name": "adhesive",
+      "E_MPa": 2000.0,
+      "nu": 0.4,
+      "rho_t_per_mm3": 1.2e-9,
+      "source": "documented modeling assumption; not a project material card"
+    }
+  },
+  "subframe_closed_loop_2026_12_25": {
+    "scope": "25-part rear subframe; adjacent end-to-end validation of the same toolchain, not the 553-part BIW",
+    "sheet_instances": 25,
+    "readback_passed": 25,
+    "shell_elements": 66214,
+    "quads": 62883,
+    "tris": 3331,
+    "quad_fraction_pct": 94.97,
+    "realized_weld_lines_and_segments": 146,
+    "fastener_axes": 31,
+    "unique_fastener_interfaces": 21,
+    "torque_Nm": 760.0,
+    "torsional_stiffness_Nm_per_deg": 51424.06,
+    "max_displacement_mm": 0.1172,
+    "reaction_moment_relative_error": 3.32e-8,
+    "solver_quality_errors": 0,
+    "solver_quality_warnings": 21,
+    "initial_sliver_repairs": 2
+  },
+  "evidence_boundary": [
+    "The 553-part full-vehicle G2-G8 rebuild and full-vehicle solver acceptance were not executed inside this case window; module and adjacent-case results are not presented as a completed 553-part vehicle model.",
+    "The 389-part batch uses the historical 01_sheet scope and must not be mixed with the 395 structure candidates in the current preflight.",
+    "Reference Body records (3751), geometric connection candidates (6943), physical joint candidates and realized FE connections are four different counting units.",
+    "The 2026-12-05 connection decks use provisional material values and modeling defaults; 5T has only nine samples.",
+    "all.ansa was opened read-only for geometry/part audit; it contains no GRID/SHELL/SOLID and was not saved or modified."
+  ],
+  "supplementary_assumptions": [
+    "Where the plan did not yet contain a current-run 553-part acceptance package, this portfolio uses verified module-level evidence, clearly dated, and labels the next milestone instead of filling the gap with projected numbers.",
+    "Public images are limited to one read-only ANSA geometry screenshot and two images from the already-public 25-part subframe case; raw CAD, decks, part codes and local paths are withheld.",
+    "Metric rounding follows the source run records; percentages are recomputed from their stated numerator and denominator."
+  ]
+}

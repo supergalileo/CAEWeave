@@ -15,7 +15,8 @@ import json
 import os
 
 # 门禁三档 -> 视觉状态
-GATE_LOOK = {"PASS": ("ok", "通过"), "WARNING": ("warn", "注意"), "FAIL": ("fail", "不通过")}
+GATE_LOOK = {"PASS": ("ok", "通过"), "WARNING": ("warn", "注意"), "FAIL": ("fail", "不通过"),
+             "NOT_APPLICABLE": ("idle", "不适用")}
 STAGE_NAME = {"g0": "G0 基线", "g1": "G1 料厚灵敏度", "g2": "G2 叠层拓扑"}
 KPI_LAB = {"k_torsion": "静态扭转刚度", "k_bending": "静态弯曲刚度",
            "f_mode1": "一阶弹性模态", "mass_total": "白车身总质量"}
@@ -160,7 +161,7 @@ def gates_block(ctx):
     gates = ctx.get("gates") or []
     if not gates:
         return '<div class="missing"><div class="t">未找到门禁来源</div></div>'
-    order = {"FAIL": 0, "WARNING": 1, "PASS": 2}
+    order = {"FAIL": 0, "WARNING": 1, "PASS": 2, "NOT_APPLICABLE": 3}
 
     def row(g):
         cls, txt = GATE_LOOK[g["status"]]
@@ -214,6 +215,12 @@ def gates_block(ctx):
 def preprocess_block(ctx):
     pre = ctx.get("preprocess") or {}
     c = pre.get("classification") or {}
+    if pre.get("status") == "not_applicable":
+        return ('<div class="card" style="border-left:3px solid var(--line)">'
+                '<div style="font-size:13.5px;font-weight:600;margin-bottom:4px">前处理交付不在本案范围</div>'
+                '<div style="font-size:12.5px;color:var(--muted)">本案为求解器侧优化（G0/G1/G2），run 目录未提供 '
+                '00_分类表、焊点/焊缝/胶粘清单与材料表四张 CAD 前处理交付表；本节的分类覆盖、连接统计与材料待核'
+                '不适用。G0/G1/G2 数据来自冻结模型与真实 OptiStruct 求解，见 04–06 节。</div></div>')
     if not c.get("total"):
         return ('<div class="missing"><div class="t">未找到 00_分类表.csv</div>'
                 '<div class="h">报告前处理章节需要 run 目录下的四张交付表。</div></div>')

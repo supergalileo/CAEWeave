@@ -1,7 +1,7 @@
 # HANDOFF — 接手 CAEWeave 前先读这里
 
 > 给下一个会话（人或 agent）的交接说明。目标：读这一份 + 三个文件，5 分钟内能改代码、能判断改动是否安全。
-> 最后更新：2026-12-26（以 `CHANGELOG.md` 顶部一节为准）
+> 最后更新：2026-12-29（以 `CHANGELOG.md` 顶部一节为准）
 >
 > 命名：项目 2026-12-12 起叫 **CAEWeave**（智能 CAE 工作流自动化工具集）。
 > **ANSA MCP** 降为「ANSA 连接器」的名字，模块名 `ansa_mcp_server.py`、22 个工具名、
@@ -44,7 +44,7 @@ class5 真实算例的代码修复、复测结果和工程边界见 [docs/class5
 ## 2. 五分钟自检（不启动 ANSA、不占 license）
 
 ```bash
-python tools/run_offline_tests.py                  # 一键全部离线套件（38 个，CI 同入口）
+python tools/run_offline_tests.py                  # 一键全部离线套件（46 个，CI 同入口）
 python benchmarks/run_benchmarks.py                # 合成 mini BIW 离线卡生成基准
 python ansa_doctor.py                              # 环境是否可用；0=可用 1=配置要改 2=没 ANSA
 python tests/test_ledger.py                        # 47 checks
@@ -89,7 +89,7 @@ python tests/test_benchmarks.py                                   # 2, benchmark
 ```
 
 全部应为 0 退出。CI（`.github/workflows/offline-tests.yml`）用
-`tools/run_offline_tests.py` 跑全部 38 个离线套件（Linux 3.10/3.11/3.13 × mcp 1.x、
+`tools/run_offline_tests.py` 跑全部 46 个离线套件（Linux 3.10/3.11/3.13 × mcp 1.x、
 3.11 × mcp 2.x，另加 Windows 3.11 × mcp 1.x），新测试文件不用改 YAML 自动发现。
 
 需要真 ANSA 的只有两条，别在 CI 里跑：`tests/test_server.py batch`、`tests/test_gui_tools.py`。

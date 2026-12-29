@@ -15,7 +15,7 @@
     target_subcase  优化目标所在的 SUBCASE 号；模型只有一个时可省略
     mode            quick(=DESMAX 8) / final(=DESMAX 80)；显式 desmax 覆盖
     budget          {"mode":"volume","volume_fraction":0.10}
-    selection       "region" 或 "pids"；两者都配时必须显式写
+    selection       "region"、"pids" 或 "sheet_metal"（全车钣金清单）
     region          几何盒选域；pids 白名单直接按原 PID 选
 
 模型预检查（选了不支持的格式就**报错**，不静默少选）：
@@ -38,6 +38,9 @@
       最后只报「选定区域为空」，看不到真因。
 """
 import argparse
+import csv
+import hashlib
+from collections import Counter
 import json
 import math
 import os
@@ -587,16 +590,62 @@ def self_check(path, info, eid_map):
                           dresp_ids=sorted(dresp_seen))
 
 
+def sheet_inventory(lines, shells, unsup, pshell):
+    """Bind the review to the expanded deck, including any INCLUDE files."""
+    digest = hashlib.sha256()
+    for line in lines:
+        digest.update(line.encode("utf-8") + b"\n")
+    counts = Counter(pid for _, _, pid in shells)
+    unsupported = Counter(pid for _, _, pid in unsup)
+    if not counts:
+        raise SystemExit("未找到可审查的壳单元")
+    rows = {}
+    for pid in sorted(counts.keys() | unsupported.keys()):
+        mid, t = pshell.get(pid, ("", ""))
+        rows[pid] = dict(pid=pid, mid=mid, thickness_mm=t, elements=counts[pid],
+                         unsupported=unsupported[pid], deck_sha256=digest.hexdigest(),
+                         classification="review", evidence="")
+    return rows
+
+
+def reviewed_pids(path, inventory):
+    seen, selected = set(), []
+    with open(path, encoding="utf-8-sig", newline="") as fh:
+        for row in csv.DictReader(fh):
+            try:
+                pid = int(row["pid"])
+            except (ValueError, KeyError, TypeError):
+                raise SystemExit("钣金清单 PID 缺失或格式错误")
+            if pid not in inventory or pid in seen:
+                raise SystemExit("钣金清单 PID %d 未知或重复" % pid)
+            seen.add(pid)
+            for k, v in inventory[pid].items():
+                if k not in ("classification", "evidence") and row.get(k) != str(v):
+                    raise SystemExit("PID %d 的 %s 与当前模型不符，请重新核对" % (pid, k))
+            label = row.get("classification")
+            if label not in ("sheet", "exclude") or not (row.get("evidence") or "").strip():
+                raise SystemExit("PID %d 分类待核实、混合或缺少证据，请核查零件归属" % pid)
+            if label == "sheet":
+                if inventory[pid]["unsupported"]:
+                    raise SystemExit("钣金 PID %d 有未支持壳单元" % pid)
+                selected.append(pid)
+    if seen != set(inventory) or not selected:
+        raise SystemExit("钣金清单未覆盖全车壳属性或未选中钣金")
+    return sorted(selected)
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("config")
     ap.add_argument("--out", default=None)
+    ap.add_argument("--sheet-inventory", help="只导出待核实的全车壳属性 CSV，不生成模型")
     ap.add_argument("--dry-run", action="store_true", help="只打印预检查与选域统计")
     ap.add_argument("--no-check", action="store_true", help="跳过写盘后的自检")
     a = ap.parse_args(argv)
 
-    cfg = json.load(open(a.config, encoding="utf-8"))
+    with open(a.config, encoding="utf-8-sig") as fh:
+        cfg = json.load(fh)
     model = cfg["model"]
     dst = a.out or cfg.get("out")
 
@@ -612,6 +661,24 @@ def main(argv=None):
         raise SystemExit("INCLUDE 找不到：%s（相对路径按引用它的 deck 目录解析）"
                          % meta["missing"])
     coords, pshell, mats, shells, unsup, max_eid = scan(lines)
+    layout = cfg.get("selection") == "sheet_metal"
+    if layout or a.sheet_inventory:
+        inventory = sheet_inventory(lines, shells, unsup, pshell)
+        if a.sheet_inventory:
+            with open(a.sheet_inventory, "x", encoding="utf-8-sig", newline="") as fh:
+                writer = csv.DictWriter(fh, fieldnames=next(iter(inventory.values())).keys())
+                writer.writeheader()
+                writer.writerows(inventory.values())
+            print("待核实壳属性 %d 组 -> %s" % (len(inventory), a.sheet_inventory))
+            return 0
+        if not cfg.get("sheet_inventory") or "region" in cfg or "pids" in cfg:
+            raise SystemExit("sheet_metal 必须提供 sheet_inventory，不能再用 region/pids 截断")
+        budget = cfg.get("budget") or {}
+        if (budget.get("mode", "volume") != "volume" or "mass_kg_target" in budget
+                or "volume_fraction" in cfg or not 0 < float(budget.get("volume_fraction", 0)) < 1):
+            raise SystemExit("全车钣金布局请明确给出 0 < budget.volume_fraction < 1，不换算 kg")
+        path = os.path.join(os.path.dirname(a.config), cfg["sheet_inventory"])
+        cfg = dict(cfg, selection="pids", pids=reviewed_pids(path, inventory))
 
     subs = subcases(lines)
     sub_id = cfg.get("target_subcase")
@@ -623,6 +690,8 @@ def main(argv=None):
     sub_id = int(sub_id)
 
     picked, mode, drop = select_shells(shells, coords, cfg)
+    if layout and (drop["missing_node"] or any(a <= 0 for _, _, _, a in picked)):
+        raise SystemExit("钣金选区存在缺失节点或零面积单元")
     if not picked:
         raise SystemExit("选定区域为空：检查 region/pids")
 
@@ -641,7 +710,6 @@ def main(argv=None):
             continue
         bad.append(kind)
     if bad:
-        from collections import Counter
         raise SystemExit("选域内有未支持的壳单元：%s。先转成 CQUAD4/CTRIA3 或缩小区域"
                          % dict(Counter(bad)))
 
@@ -692,8 +760,8 @@ def main(argv=None):
                                             ", ".join(meta["includes"][:6])))
     if meta["large_fields"]:
         print("  大字段卡 %d 行（16 列解析）" % meta["large_fields"])
-    print("选域=%s，选中 %d 单元（%.2f m²，平均单元 %.1f mm），按材料分 %d 组"
-          % (mode, len(picked), area / 1e6, elem_size, len(groups)))
+    print("选域=%s，选中 %d 单元（%.2f m^2，平均单元 %.1f mm），按材料分 %d 组"
+          % ("sheet_metal" if layout else mode, len(picked), area / 1e6, elem_size, len(groups)))
     if any(drop.values()):
         nz_min = float((cfg.get("region") or {}).get("nz_min", 0.0))
         print("  滤掉：区域外 %d / 竖直板(nz<%.2f) %d / 非选域 PID %d / 节点缺失 %d"
@@ -701,9 +769,13 @@ def main(argv=None):
         if drop["nz"]:
             print("  !! 被 nz_min 滤掉的竖直板往往正是扭转刚度最有效的加强位置。"
                   "要保守估计增益上限，把 nz_min 设 0 再跑一次对比")
-    print("加强层 t=%.2f mm，全保留 %.1f kg；体积分数 %.3f -> 约 %.1f kg%s"
-          % (t, mass_kg, volfrac, mass_kg * volfrac,
-             "（按 %.2f kg 预算折算）" % float(target_kg) if target_kg is not None else ""))
+    if layout:
+        print("全车钣金布局：%d 个 PID，叠层 %.2f mm，体积分数 %.5f，质量按最终密度场积分"
+              % (len(cfg["pids"]), t, volfrac))
+    else:
+        print("加强层 t=%.2f mm，全保留 %.1f kg；体积分数 %.3f -> 约 %.1f kg%s"
+              % (t, mass_kg, volfrac, mass_kg * volfrac,
+                 "（按 %.2f kg 预算折算）" % float(target_kg) if target_kg is not None else ""))
     print("目标 SUBCASE %d（SPC=%s LOAD=%s），模式 %s，DESMAX=%d"
           % (sub_id, subs[sub_id]["has_spc"], subs[sub_id]["has_load"],
              (cfg.get("mode") or "quick"), desmax))
@@ -755,8 +827,27 @@ def main(argv=None):
                    region=cfg.get("region"), pids=cfg.get("pids"),
                    dropped=info.get("dropped"),
                    self_check=stats, problems=problems)
+    if layout:
+        # build() numbers overlay elements by sorted MID, then original selection order.
+        first = info["max_eid_old"] + 1
+        by_mid = {}
+        for _, ns, pid, _ in info["picked"]:
+            by_mid.setdefault(pshell[pid][0], []).append((pid, ns))
+        mapping = os.path.splitext(dst)[0] + "_locations.csv"
+        with open(mapping, "w", encoding="utf-8", newline="") as fh:
+            writer = csv.writer(fh)
+            writer.writerow(["eid", "source_pid", "x_mm", "y_mm", "z_mm"])
+            for mid in sorted(by_mid):
+                for pid, ns in by_mid[mid]:
+                    xyz = centroid([coords[n] for n in ns])
+                    writer.writerow([first, pid] + [round(v, 4) for v in xyz])
+                    first += 1
+        summary.update(selection="sheet_metal", purpose="layout_only", sheet_pids=cfg["pids"],
+                       locations=os.path.basename(mapping), mass_budget_kg=None,
+                       sheet_inventory=os.path.abspath(path))
     side = os.path.splitext(dst)[0] + "_summary.json"
-    json.dump(summary, open(side, "w", encoding="utf-8"), indent=2, ensure_ascii=False)
+    with open(side, "w", encoding="utf-8") as fh:
+        json.dump(summary, fh, indent=2, ensure_ascii=False)
     print("摘要 -> %s" % side)
 
     if problems:

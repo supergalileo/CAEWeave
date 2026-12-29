@@ -22,11 +22,13 @@ Writes `<seams>_audit.csv` next to the JSON unless --csv is given.
 import argparse
 import csv
 import glob
+import importlib.util
 import json
 import math
 import os
 import sys
 from collections import Counter, defaultdict
+from pathlib import Path
 
 CELL = 10.0
 
@@ -35,26 +37,26 @@ def load(nas_dir):
     nodes = {}
     node_pids = defaultdict(set)
     files = sorted(glob.glob(os.path.join(nas_dir, "*.nas")))
+    if not files:
+        raise ValueError("No NAS files found in %s" % nas_dir)
+    parser_path = Path(__file__).resolve().parents[2] / "ansa-midsurface-mesh" / "scripts" / "nas_checks.py"
+    spec = importlib.util.spec_from_file_location("seam_audit_nas_checks", parser_path)
+    parser = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(parser)
     for fi, f in enumerate(files):
-        with open(f, encoding="utf-8", errors="ignore") as fh:
-            for line in fh:
-                tag = line[:8].strip()
-                if tag == "GRID":
-                    try:
-                        nodes[(fi, int(line[8:16]))] = (float(line[24:32]),
-                                                        float(line[32:40]),
-                                                        float(line[40:48]))
-                    except ValueError:
-                        pass
-                elif tag in ("CQUAD4", "CTRIA3"):
-                    try:
-                        pid = int(line[16:24])
-                        g = [int(line[a:a + 8]) for a in (24, 32, 40, 48)]
-                    except ValueError:
-                        continue
-                    for nid in g:
-                        if nid > 0:
-                            node_pids[(fi, nid)].add((fi, pid))
+        deck = parser.read_deck(f)
+        if deck["parse_errors"]:
+            raise ValueError("Invalid NAS cards in %s: %s" % (f, deck["parse_errors"]))
+        # Index shell nodes only. Rigid/force reference grids are not sheet surfaces.
+        for elements in (deck["quads"], deck["tris"]):
+            for pid, gids in elements.values():
+                for nid in gids:
+                    if nid not in deck["nodes"]:
+                        raise ValueError("Missing shell GRID %s in %s" % (nid, f))
+                    nodes[(fi, nid)] = deck["nodes"][nid]
+                    node_pids[(fi, nid)].add((fi, pid))
+    if not nodes:
+        raise ValueError("No shell nodes found in %s" % nas_dir)
     return files, nodes, node_pids
 
 

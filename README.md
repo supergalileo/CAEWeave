@@ -67,6 +67,16 @@ CAEWeave 将 AI Agent 与 CAE 软件 API、工程脚本及质量检查流程结�
 
 ## 工程案例
 
+[查看全部公开案例与下载材料 →](showcase/README.md)
+
+### 白车身前处理 · 553 份 CATPart 输入审计
+
+2026-12-27 实测完成 553 份 CATPart 与 1 份 CATProduct 的 SHA-256 复核，并在 ANSA 中确认 540 个目标实例和 13 个连接参考库。案例涵盖 G0–G9 工程门禁、历史批量网格与焊点/胶粘建模实测，以及副车架求解闭环。整车 G2–G8 重建与整车求解验收仍待执行。
+
+[案例说明与数据](showcase/biw-preprocessing/README.md) · [HTML 展示](showcase/biw-preprocessing/index.html) · [PDF 报告](showcase/biw-preprocessing/BIW-Preprocessing-Case.pdf)
+
+![白车身 ANSA 输入几何](showcase/biw-preprocessing/img/01_all_ansa.png)
+
 ### 01 · 整车钣金件自动化前处理
 
 从装配几何到独立零件的壳网格文件，支持批量执行、异常隔离及断点续跑。

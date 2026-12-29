@@ -28,6 +28,8 @@ python skills/biw-reinforcement-patch/scripts/build_patch.py patch.json --out <�
 
 程序验证 G0 与 G2 原始 bulk 内容一致、设计 EID 区间、完整 `.dens`、母板节点连接与材料映射；按阈值和每个母板的共享边连通区域分块，拒绝歧义、反向法向、非流形或严重偏置失真。节点偏置距离为 `side × ((t_parent+t_patch)/2 + gap)`，按照面积加权平均局部法向生成新 GRID，PSHELL 采用完整膜、弯曲、剪切材料定义。按**偏置后面积**计算等厚板质量。
 
+只做一块试点时，可在配置里写 `"components": ["7:211199"]`，或在命令行加 `--component 7:211199`（可重复，命令行覆盖配置）。键取自预览 `report.json` 的 `components[].key`（`父 PID:最小原始 EID`）；未知键、或所选连通块小于 `min_component_elements` 会直接拒绝。`report.json` 的 `component_selection` 记录请求/可用/实际生成的块；`build` 的 `sites_by_component` 键必须与所选块完全一致（不允许夹带未选块的接点表）。
+
 | 输出 | 用途 |
 |---|---|
 | `patch_cards.inc` | 几何预览用独立 GRID/PSHELL/壳单元，引用 G0 MAT1 |
@@ -58,7 +60,7 @@ python skills/biw-reinforcement-patch/scripts/build_patch.py approved_patch.json
 ## 验证
 
 ```powershell
-python -B skills/biw-reinforcement-patch/tests/test_patch.py
+python -B skills/biw-reinforcement-patch/tests/test_patch.py  # 14 tests
 python -B skills/biw-reinforcement-patch/tests/validate_class5.py --out out/g3-skill-validation/<fresh-id>
 ```
 
