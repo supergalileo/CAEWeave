@@ -1,10 +1,10 @@
-# Verified API — ANSA 25.0.0 / NASTRAN deck
+# 已验证 API — ANSA 25.0.0 / NASTRAN deck
 
-Everything below was executed against a real model (61211 nodes, 60430 shells,
-39 PSHELL) on 2026-11-17. Signatures are as the bindings accept them, not as the
-docs phrase them.
+以下内容全部于 2026-11-17 在真实模型（61211 个节点、60430 个壳单元、
+39 个 PSHELL）上实际执行过。签名按绑定实际接受的形式书写，而非
+文档的表述方式。
 
-## Bolt solids → axis
+## 螺栓实体 → 轴线
 
 ```python
 base.Open(catpart)                                  # REPLACES the model
@@ -14,10 +14,10 @@ base.GetCurveLength(curve)                          # float
 base.EvaluateCurvePoint(curve, 0.0)                 # [x,y,z]  (single float U, 0..1)
 ```
 
-The longest returned curve is the shank. Shorter ones are fillets/heads
-(`diameter` 16, 28.5 …). Take `diameter` of the longest as the bolt diameter.
+返回的最长曲线是杆部。较短的曲线是圆角/头部
+（`diameter` 16、28.5 …）。取最长者的 `diameter` 作为螺栓直径。
 
-## Holes
+## 孔
 
 ```python
 connections.DefineConnectionHoles(
@@ -32,13 +32,12 @@ connections.DefineConnectionHoles(
 # -> list[Entity];  b.position -> (x,y,z);  b.get_entity_values(DECK,["D"])["D"]
 ```
 
-Survey then delete — the entity is only used as a hole probe.
+探测后删除——该实体只用作孔探针。
 
-`output_mode` does **not** change what `P1` holds: `#28` is a PSHELL/pid, not a
-part id. Part id = `base.GetEntityPart(shell)._id`; the two differ by 2 in this
-model. Do not mix them.
+`output_mode` **不会**改变 `P1` 里存的内容：`#28` 是 PSHELL/pid，不是
+零件 id。零件 id = `base.GetEntityPart(shell)._id`；在本模型中两者相差 2。不要混用。
 
-## Nodes, sets, rigid bodies
+## 节点、集合、刚体
 
 ```python
 s = base.CreateEntity(DECK, "SET", {"Name": "BOLT_x"})   # -> Entity (type 3105)
@@ -48,10 +47,10 @@ base.CreateEntity(DECK, "RBE2", {"GN": node, "GM NSET": s, "CM": "123456"})
 base.CollectEntities(DECK, set_entity, "GRID", recursive=True)   # set members
 ```
 
-`RBE2` card fields: `EID, GN, CM, GM NSET, ALPHA, No.of.Nodes`. There is **no**
-direct node list — the slaves live in the SET.
+`RBE2` 卡片字段：`EID, GN, CM, GM NSET, ALPHA, No.of.Nodes`。**没有**
+直接的节点列表——从节点存放在 SET 中。
 
-## Beam + section
+## 梁 + 截面
 
 ```python
 # no CreateEntity path exists — write nas and import
@@ -60,35 +59,35 @@ pbar = cbar.get_entity_values(DECK, ["PID"])["PID"]      # type N_PBAR, ansa_typ
 pbar.set_entity_values(DECK, {"DIM1": 14.0})             # the only way DIM1 sticks
 ```
 
-`PBARL_ROD` card fields: `TYPE, PID, MID, SECTION, DIM1..DIM6, NSM`.
-`SECTION` reads `"ROD"`, `DIM1` is the diameter — but only after the manual set.
+`PBARL_ROD` 卡片字段：`TYPE, PID, MID, SECTION, DIM1..DIM6, NSM`。
+`SECTION` 读作 `"ROD"`，`DIM1` 即直径——但仅在手动设置之后。
 
-Export writes `PBARL       1001       1MSCBML0 ROD` with no DIM1; patch columns
-41-48 afterwards.
+导出时写出 `PBARL       1001       1MSCBML0 ROD`，不带 DIM1；之后修补
+第 41-48 列。
 
-## Model I/O
+## 模型 I/O
 
-| call | behaviour |
+| 调用 | 行为 |
 |---|---|
-| `base.InputNastran(path)` | merges; returns 1 |
-| `base.Open(path.nas)` | does NOT import nas (clears the model) |
-| `base.Open(path.ansa)` | works **only in GUI mode**; returns 2 in batch |
-| `base.OutputNastran(path)` | export current deck |
-| `base.SaveAs(path)` | save .ansa |
+| `base.InputNastran(path)` | 合并；返回 1 |
+| `base.Open(path.nas)` | 不导入 nas（会清空模型） |
+| `base.Open(path.ansa)` | **仅在 GUI 模式**下有效；批处理下返回 2 |
+| `base.OutputNastran(path)` | 导出当前 deck |
+| `base.SaveAs(path)` | 保存 .ansa |
 
-## Reference result (this project)
+## 参考结果（本项目）
 
-18 bolts → 30 RBE2 + 12 CBAR + 12 PBARL, 932 slave nodes, 0 free, gap ≤ 45.1°.
+18 颗螺栓 → 30 个 RBE2 + 12 个 CBAR + 12 个 PBARL，932 个从节点，0 个自由节点，间隙 ≤ 45.1°。
 
-| bolt | sides | nodes per side | gap | beam |
+| 螺栓 | 侧面 | 每侧节点数 | 间隙 | 梁 |
 |---|---|---|---|---|
 | 023 ×2 | 2 | 44 / 31–32 | 17–26 | 65.7 |
 | 024 ×2 | 2 | 24 / 20–24 | 27–41 | 61.2 |
 | 025 ×2 | 2 | 23–28 / 21–25 | 26–37 | 61.2 |
 | 080 ×4 | 2 | 39–45 / 39–42 | 21–27 | 46.3–46.6 |
 | 402 ×2 | 2 | 12 / 24–46 | 23–45 | 38.3–38.5 |
-| 401 ×4 | 1 | 26 | 36 | none |
-| 026 ×2 | 1 | 12 | 35–44 | none |
+| 401 ×4 | 1 | 26 | 36 | 无 |
+| 026 ×2 | 1 | 12 | 35–44 | 无 |
 
-023's A-side and 402's second layer are **fitted** — the hole finder did not see
-them, so the centre comes from the node ring.
+023 的 A 侧和 402 的第二层是**拟合**得到的——孔查找器没有看到它们，
+因此中心来自节点环。

@@ -1,40 +1,39 @@
-# Failure taxonomy — 143 beads, 22-part GL8 tailgate-class subframe
+# 失败分类——143 条焊道、22 个零件的 GL8 尾门级副车架
 
-Measured 2026-11-21 on ANSA 24.1.2. The model: `class5.stp` (CATIA V5R21 AP203,
-51 MB, 265 PRODUCT, 7 800 faces) split into 176 parts — 22 sheet panels, 5
-fasteners, 143 weld beads, 6 rubber parts. All 22 panels meshed at 5 mm
-(63 188 shells, gauges 1.5-3.5 mm).
+测量于 2026-11-21，平台 ANSA 24.1.2。模型：`class5.stp`（CATIA V5R21 AP203，
+51 MB，265 个 PRODUCT，7 800 个面）拆分为 176 个零件——22 个钣金面板、5 个
+紧固件、143 条焊道、6 个橡胶件。全部 22 个面板按 5 mm 划分网格
+（63 188 个壳，料厚 1.5-3.5 mm）。
 
-## What the bead geometry looks like
+## 焊道几何是什么样
 
-| property | value |
+| 属性 | 数值 |
 |---|---|
-| beads | 143 files, 4-36 faces each, Ø4.0 mm for 140 of them |
-| centerlines extracted | **145** (two beads produced two candidates each) |
-| chord | min 0, p50 55 mm, max 240.6 mm |
-| bulge off chord | p50 0.57 mm, p90 23.95 mm, max **76.64 mm** |
-| straight (bulge < 0.5 mm) | 70 / 145 |
-| distance to nearest shell node | min 0.70, p50 1.26, p90 2.14, max 7.6 mm |
+| 焊道 | 143 个文件，每个 4-36 个面，其中 140 个为 Ø4.0 mm |
+| 提取的中心线 | **145**（两条焊道各产生了两个候选） |
+| 弦长 | 最小 0，p50 55 mm，最大 240.6 mm |
+| 偏离弦线的拱高 | p50 0.57 mm，p90 23.95 mm，最大 **76.64 mm** |
+| 平直（拱高 < 0.5 mm） | 70 / 145 |
+| 到最近壳节点的距离 | 最小 0.70，p50 1.26，p90 2.14，最大 7.6 mm |
 
-The distance line is the important one: **every bead sits within 8 mm of the
-mesh**. Any "search radius too small" theory is wrong for this model, and a
-40 mm radius changed nothing but made `find_exactly=2` unsatisfiable.
+距离这一行是关键：**每条焊道都位于网格 8 mm 以内**。任何"搜索半径太小"的理论
+对这个模型都是错的，40 mm 半径什么也没改变，只让 `find_exactly=2` 无法满足。
 
-## Parts within 3 mm of a bead
+## 距焊道 3 mm 内的零件
 
-| distinct parts | seams |
+| 不同零件数 | 缝数 |
 |---|---|
 | 2 | 118 |
 | 3 | 6 |
 | 1 | 16 |
 | 0 | 5 |
 
-Three-part seams are the ones that need `find_up_to=3`; single-part seams are
-self-welds (a hem or a lapped edge inside one stamping).
+三零件缝就是需要 `find_up_to=3` 的那些；单零件缝是自焊（同一个冲压件内的包边或
+翻折边重叠）。
 
-## What actually failed, and why
+## 实际失败了什么，以及为什么
 
-First pass, `search_distance=3, find_exactly=2`:
+第一遍，`search_distance=3, find_exactly=2`：
 
 ```
 145 connections created
@@ -46,83 +45,78 @@ realized 120/123   (3 had two parts but produced no FE)
 RBE2 +2178
 ```
 
-The 22 that stayed empty, mapped back to their bead files:
+保持为空的这 22 条，映射回它们的焊道文件：
 
-| symptom | count | examples | cause |
+| 症状 | 数量 | 示例 | 原因 |
 |---|---|---|---|
-| chord = 0.0 | 4 | `821__s114`, `s115`, `s127`, `s128` | the "tube" is a nugget: `CreateCurvesAtTubesCenterLine` returns a point, not a line. These are `SpotweldPoint_Type` geometry mis-filed as seam. |
-| two centerlines, same bead | 4 | `8P8`, `8P9` (2 each) | both candidates project to nothing; the pair also blocks a clean attach |
-| strong curvature | 5 | `s14` (118 mm chord / 23 mm bulge), `s15`, `s20`, `s118`, `s121` (94/40) | automatic weld positioning refuses the whole line when one stretch cannot be projected |
-| local projection failure | 9 | `s25` (15 mm), `s30`, `s34`, `s39`, `s52`... | the line runs where the two plates do not overlap |
+| chord = 0.0 | 4 | `821__s114`, `s115`, `s127`, `s128` | 这个"管"是焊核：`CreateCurvesAtTubesCenterLine` 返回一个点，不是线。这些是被误归为焊缝的 `SpotweldPoint_Type` 几何。 |
+| 同一焊道两条中心线 | 4 | `8P8`, `8P9`（各 2 条） | 两个候选都投影不到任何东西；成对出现还妨碍干净地挂接 |
+| 强曲率 | 5 | `s14`（118 mm 弦长 / 23 mm 拱高）、`s15`、`s20`、`s118`、`s121`（94/40） | 只要有一段无法投影，自动焊缝定位就拒绝整条线 |
+| 局部投影失败 | 9 | `s25`（15 mm）、`s30`、`s34`、`s39`、`s52`... | 该线经过的位置两块板不重叠 |
 
-## What the fallback bought
+## 回退换来了什么
 
-Cutting all 22 into ~20 mm pieces produced **97 pieces**; `(3,2)` attached 13,
-`(5,2)` attached none of the rest. Those 13 realised as 74 RBE2.
+把全部 22 条切成约 20 mm 的小段产生了 **97 个小段**；`(3,2)` 挂接了 13 个，
+`(5,2)` 对剩下的一个也没挂上。这 13 个实现为 74 个 RBE2。
 
-The remaining 84 pieces belong to seams whose second plate is genuinely absent
-from the 22-part model — a sub-assembly of a larger vehicle. No radius fixes
-that; the honest output is a list.
+其余 84 个小段属于那些第二块板确实不在这个 22 零件模型中的缝——它是更大车辆的
+一个子装配。任何半径都修不好；诚实的输出是一份清单。
 
-## Spot fallback — tried, worse
+## 点焊回退——试过，更糟
 
-Sampling the same lines into 151 `SpotweldPoint_Type` connections and asking the
-manager to attach them gave **0 with two parts** at every radius; at
-`find_exactly=1` 97 attached to a *single* part. A point finds the nearest plate
-only, whereas a line gives the manager two surfaces to project onto. Do not use
-spots to rescue a seam.
+把同样的线采样成 151 个 `SpotweldPoint_Type` 连接并让管理器挂接，在每个半径下
+都得到 **0 个拥有两个零件的**；在 `find_exactly=1` 时 97 个挂接到了*单个*零件
+上。点只能找到最近的板，而线能给管理器两个可投影的面。不要用点焊去挽救缝。
 
-## Final state of the reference model
+## 参考模型的最终状态
 
-| metric | value |
+| 指标 | 数值 |
 |---|---|
-| connections kept | 133 (all naming two parts) |
-| FE coverage | 133 / 133 |
-| RBE2 | 2 252, every one with ≥ 2 nodes |
-| floating grids | 0 of 65 446 |
-| shells | 63 338 (was 63 188 — weld nodes split 150 shells) |
-| deck | 7.2 MB `.nas`, 22 PSHELL, 22 MAT1 |
+| 保留的连接 | 133（全部指名两个零件） |
+| FE 覆盖 | 133 / 133 |
+| RBE2 | 2 252，每个都有 ≥ 2 个节点 |
+| 悬空 GRID | 65 446 个中 0 个 |
+| 壳 | 63 338（原为 63 188——焊缝节点拆分了 150 个壳） |
+| deck | 7.2 MB `.nas`，22 个 PSHELL，22 个 MAT1 |
 
-## Solid weld pass (RBE3-HEXA-RBE3, W = 4 mm)
+## 实体焊缝流程（RBE3-HEXA-RBE3，W = 4 mm）
 
-| metric | value |
+| 指标 | 数值 |
 |---|---|
-| connections | 133 (same model, reopened from the RBE2 deck) |
-| realised as solid | **118** |
-| CHEXA created | **832** |
-| RBE3 created | **3 722** (4-5 nodes each) |
-| fell back to RBE2 | 15 connections → **174 RBE2** left in the deck |
-| PSOLID | 1, MID 23 |
-| MAT1 in deck | 22 until patched, **23** after `patch_materials()` |
-| grids | 65 446 → **69 342** (the bricks add nodes) |
-| floating grids | 0 |
+| 连接 | 133（同一模型，从 RBE2 deck 重新打开） |
+| 以实体实现 | **118** |
+| 创建的 CHEXA | **832** |
+| 创建的 RBE3 | **3 722**（每个 4-5 个节点） |
+| 回退为 RBE2 | 15 个连接 → deck 中留下 **174 个 RBE2** |
+| PSOLID | 1 个，MID 23 |
+| deck 中的 MAT1 | 打补丁前 22 个，`patch_materials()` 后 **23** 个 |
+| 网格 | 65 446 → **69 342**（砖体增加了节点） |
+| 悬空 GRID | 0 |
 
-Width sweep, same model:
+宽度扫描，同一模型：
 
 | W | RBE3-HEXA-RBE3 | RBE3-PENTA-RBE3 |
 |---|---|---|
-| 2 mm | 118 realised, 832 CHEXA | 0 |
-| 4 mm | 118 realised, 832 CHEXA | 0 |
-| 6 mm | 118 realised, 832 CHEXA | 0 |
+| 2 mm | 118 个实现，832 个 CHEXA | 0 |
+| 4 mm | 118 个实现，832 个 CHEXA | 0 |
+| 6 mm | 118 个实现，832 个 CHEXA | 0 |
 
-The 15 fallbacks are the same seams that fought the line representation earlier
-(zero-length beads and short stubs). The solid pattern is *stricter* than RBE2:
-it needs a volume, not just two nodes.
+这 15 个回退项就是早先与线表示较劲的同一批缝（零长度焊道和短残段）。实体模式
+比 RBE2 *更严格*：它需要一个体积，而不只是两个节点。
 
-## Brick dimensions: what the three sizes come from
+## 砖体尺寸：三个尺寸从何而来
 
-Measured on the reference model (W set to 4 mm, 988 bricks):
+在参考模型上实测（W 设为 4 mm，988 块砖体）：
 
-| dimension | value | where it comes from |
+| 尺寸 | 数值 | 来自哪里 |
 |---|---|---|
-| width | **4.00 mm exactly** | the `W` card field |
-| length along seam | p50 10.03 mm | `SeamLine_RBE3_HEXA_RBE3_StepLength`, auto when empty |
-| thickness | **exactly the `Height` setting** | `SeamLine_RBE3_HEXA_RBE3_Height`, in mm |
+| 宽度 | **恰好 4.00 mm** | `W` 卡片字段 |
+| 沿缝长度 | p50 10.03 mm | `SeamLine_RBE3_HEXA_RBE3_StepLength`，为空时自动 |
+| 厚度 | **恰好等于 `Height` 设置** | `SeamLine_RBE3_HEXA_RBE3_Height`，单位 mm |
 
-The card has no thickness field (`D`, `H`, `T` all read `{}`), which is why an
-earlier pass concluded the thickness was purely geometric. It is not: the values
-live in the pattern defaults and are only reachable through
-`connections.SetDefault`:
+卡片上没有厚度字段（`D`、`H`、`T` 全都读出 `{}`），这正是早先一轮推断厚度
+纯粹由几何决定的原因。事实并非如此：这些值位于模式默认值中，只能通过
+`connections.SetDefault` 访问：
 
 ```
 config/NVH.defaults (and every other profile):
@@ -132,92 +126,86 @@ config/NVH.defaults (and every other profile):
   SeamLine_RBE3_HEXA_RBE3_NumOfStripes    = 1
 ```
 
-Controlled sweep, same model, thickness measured from the exported deck:
+受控扫描，同一模型，厚度从导出的 deck 量得：
 
-| `Height` | bricks | thickness (min / p50 / max) |
+| `Height` | 砖体数 | 厚度（min / p50 / max） |
 |---|---|---|
-| cleared (`""`) | 832 | 0 / 0.49 / 2.64 — follows the plate gap |
+| 清空（`""`） | 832 | 0 / 0.49 / 2.64——跟随板间隙 |
 | 1.0 | 988 | 1.00 / 1.00 / 1.00 |
 | 2.0 | 988 | 1.98 / 2.00 / 2.00 |
 | 3.0 | 988 | 2.97 / 3.00 / 3.00 |
-| 3.0, `NumOfLayers=2` | 948 | 1.50 per layer |
+| 3.0，`NumOfLayers=2` | 948 | 每层 1.50 |
 
-`StepLength=20` gave 474 bricks with a median length of 21.03 mm — the station
-spacing, as expected.
+`StepLength=20` 给出 474 块砖体，中位长度 21.03 mm——如预期，这就是站位间距。
 
-Two things this explains:
+这解释了两件事：
 
-1. **Why one run showed varying thickness and another showed a constant.** With
-   `Height` empty the brick is driven by the local plate gap and collapses where
-   the two mid-surfaces coincide; with `Height` set every brick is exact.
-2. **Why the realisation rate moved.** 118 of 133 seams realise with `Height`
-   cleared, 132 of 133 with it set: a fixed thickness lets a brick exist where
-   there is no gap to fill. With `Height = 2` the deck ends with 988 CHEXA,
-   4 259 RBE3 and 221 RBE2 from the one stubborn seam.
+1. **为什么一次运行显示变化的厚度而另一次显示恒定。** `Height` 为空时砖体
+   由局部板间隙驱动，并在两个中面重合处坍缩；设置 `Height` 后每块砖体都精确。
+2. **为什么实现率变了。** `Height` 清空时 133 条缝中 118 条实现，设置后
+   133 条中 132 条实现：固定厚度让砖体在没有间隙可填的地方也能存在。
+   `Height = 2` 时 deck 最终有 988 个 CHEXA、4 259 个 RBE3，以及来自那条
+   顽固缝的 221 个 RBE2。
 
-The brick is still a **connector, not a weld bead**: it carries no throat or leg
-dimension, so it cannot size a weld — but its thickness is a free parameter, not
-a slave of the geometry.
+砖体仍然是一个**连接器，而不是焊道**：它不携带喉厚或焊脚尺寸，所以不能用来
+确定焊缝尺寸——但它的厚度是一个自由参数，不是几何的从属量。
 
-## Quad weld pass (OVERLAP-SHELL, W = 4 mm)
+## 四边形焊缝流程（OVERLAP-SHELL，W = 4 mm）
 
-| metric | value |
+| 指标 | 数值 |
 |---|---|
-| connections | 133 |
-| realised as node-shared quads | **108** |
-| no FE at all | 25 (list by id) — the joint is not an overlap |
-| shells added / removed | 4 079 / 6 |
-| new quads bridging two different parts | 3 339 of 4 415 |
-| quad short edge (p50) | 4.74 mm |
-| quad long edge (p50) | 5.51 mm |
+| 连接 | 133 |
+| 以节点共享四边形实现 | **108** |
+| 完全没有 FE | 25（按 id 列出）——接头不是搭接 |
+| 新增 / 移除的壳 | 4 079 / 6 |
+| 桥接两个不同零件的新四边形 | 4 415 个中的 3 339 个 |
+| 四边形短边（p50） | 4.74 mm |
+| 四边形长边（p50） | 5.51 mm |
 | RBE2 / RBE3 | 0 / 0 |
-| plate shells re-propertied | **1 971** (thickness kept, material id changed) |
+| 被重新赋属性的板壳 | **1 971**（厚度保留，材料 id 改变） |
 
-Row count and property restore, same model:
+行数与属性恢复，同一模型：
 
-| `RootShells` | realised | shells added | re-propertied | restored | bridging quads |
+| `RootShells` | 实现数 | 新增壳 | 重新赋属性 | 已恢复 | 桥接四边形 |
 |---|---|---|---|---|---|
-| `"Double Row"` (default) | 108 | 4 073 | 1 971 | — | 3 339 |
-| `"Single Row"` | 111 | 2 389 | 1 038 | 1 038 (0 left) | 1 875 |
+| `"Double Row"`（默认） | 108 | 4 073 | 1 971 | — | 3 339 |
+| `"Single Row"` | 111 | 2 389 | 1 038 | 1 038（残留 0） | 1 875 |
 
-With `restore_properties=True` the exported deck has **no pre-existing element with a
-changed property**; the weld quads keep their own PIDs. Without it, 1 038 plate
-shells stay reassigned even after `EraseConnectionFeRep`.
+`restore_properties=True` 时导出的 deck 中**没有任何原有单元带有改变的属性**；
+焊缝四边形保留自己的 PID。不开启它，即使执行 `EraseConnectionFeRep` 之后仍有
+1 038 个板壳保持被重新分配的状态。
 
-The alternative `RBE3-SHELL-RBE3` realises all 133 but produces a **floating**
-strip: 2 090 quads, none sharing a node with the plates, tied by 3 107 RBE3. It is
-a valid weld representation, just not a node-shared one.
+备选的 `RBE3-SHELL-RBE3` 能实现全部 133 条，但产生一条**悬空的**条带：2 090 个
+四边形，没有一个与板件共享节点，靠 3 107 个 RBE3 约束。它是有效的焊缝表示，
+只是不是节点共享的那种。
 
-Sweeping the other joint patterns in one session produced numbers that could not be
-reproduced in clean runs (+818 vs +90 for `LASERWELD-SHELL`) because the erase does
-not undo the re-mesh. Treat only single-pattern, single-session measurements as
-evidence.
+在一个会话中扫描其他接头模式产生了无法在干净运行中复现的数字
+（`LASERWELD-SHELL` 为 +818 对 +90），因为擦除不会撤销重划。只把单模式、
+单会话的测量当作证据。
 
-## Why 22 seams refuse a quad weld
+## 为什么 22 条缝拒绝四边形焊缝
 
-All 22 named two parts, so nothing was missing; the pattern declined the joint.
-Joint angle from the mesh: 11 near-coplanar, 6 sandwich, 5 near-perpendicular.
+全部 22 条都指名了两个零件，所以没有缺失任何东西；是模式拒绝了这个接头。从网格
+量得的接头角度：11 条近共面，6 条夹层，5 条近垂直。
 
-Tolerance made it worse, not better:
+容差让它更糟，而不是更好：
 
-| lever | realised (of 22) |
+| 杠杆 | 实现数（共 22） |
 |---|---|
-| default | 1 |
+| 默认 | 1 |
 | `SearchDist` 5 / 10 / 20 | 0 / 0 / 0 |
 | `Parameters_Gap` 0.5–5 | 0 / 0 / 0 |
 
-A second pass with `RBE3-SHELL-RBE3` covers all 22, giving 111 + 22 = 133 of 133
-with no connection left without FE. `RBE3-HEXA-RBE3` reached 16/22, `SHELL-RBE3`
-14/22 — so the fallback choice matters and was measured, not assumed.
+用 `RBE3-SHELL-RBE3` 跑第二遍覆盖了全部 22 条，得到 111 + 22 = 133 / 133，
+没有任何连接留下没有 FE。`RBE3-HEXA-RBE3` 达到 16/22，`SHELL-RBE3` 为 14/22——
+所以回退的选择很重要，而且是量出来的，不是假设的。
 
-## Reusable lessons
+## 可复用的经验
 
-1. Classify by chord first. A zero-chord bead is a spot and no amount of seam
-   tuning will place it.
-2. A 2-part check at 3 mm predicts the outcome better than any ANSA trial —
-   run `seam_audit.py` before opening ANSA at all.
-3. `RealizeConnections` returns a count, not a list. Three connections with two
-   parts silently produced nothing; only `GetFirstFeRep` per connection found
-   them.
-4. Element count moving is expected. Treat any *shrink* as a defect and any
-   growth as weld-node splitting, not as duplication.
+1. 先按弦长分类。零弦长的焊道是焊点，再多的焊缝调参也无法给它定位。
+2. 3 mm 下的双零件检查比任何 ANSA 试跑都更能预测结果——在打开 ANSA 之前就先
+   运行 `seam_audit.py`。
+3. `RealizeConnections` 返回的是一个计数，不是列表。三个拥有两个零件的连接
+   静默地什么也没产出；只有逐个连接的 `GetFirstFeRep` 才发现了这一点。
+4. 单元数变化是预期的。把任何*减少*当作缺陷，把任何增长当作焊缝节点拆分，
+   而不是重复。

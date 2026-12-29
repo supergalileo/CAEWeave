@@ -1,52 +1,52 @@
 ---
 name: ansa-biw-preprocess
-description: Assemble and audit a body-in-white FE pre-processing model from mixed CATIA or STEP parts and connection-reference geometry. Use for whole-BIW scope classification, instance placement, midsurface mesh batches, manual/solid recovery, spot and seam welds, adhesive, hardware interfaces, assembly checkpointing and model delivery. Routes to the existing ANSA part and joint skills and requires engineering evidence for exclusions, mesh and connection coverage.
+description: 从混合的 CATIA 或 STEP 零件与连接参考几何（connection-reference geometry）装配并审计白车身（body-in-white，BIW）有限元前处理模型。适用于整车白车身范围分类、实例摆放、中面网格批处理、人工/实体恢复、焊点与焊缝、胶粘、紧固件接口、装配检查点与模型交付；负责路由到现有的 ANSA 零件与连接技能，并要求对剔除项、网格覆盖与连接覆盖给出工程依据。
 metadata:
   agent_created: true
 ---
 
-# BIW assembly pre-processing in ANSA
+# ANSA 中的白车身装配前处理
 
-Use this skill when independently processed parts must become one connected structural model. Keep the CAD instance, connection-reference body, physical joint and solver element identities distinct. Read the relevant existing skills at each stage.
+当独立处理过的零件必须成为一个连通的结构模型时使用本技能。请保持 CAD 实例、连接参考体、物理接头与求解器单元这四者的身份彼此区分。每个阶段都读取相应的已有技能。
 
-## Scope and source inventory
+## 范围与源清单
 
-1. Choose the model scope and solver deck with the user. For a stiffness-oriented BIW, a structural bare-body shell/solid model is a reasonable starting scope. Fixed glass with adhesive, closures, NVH parts, fasteners and compliance require explicit modelling decisions. Record the material source, unit system, target size/quality criteria and any provisional material properties.
-2. Inventory every source instance once. For the CATIA delivery format with the Chinese index and QA JSON, run `scripts/inventory.py --source <CAD> --index <index.csv> --qa <qa.json> --out <stage>` (optional `--verify-sha`). This is a read-only metadata audit and a routing proposal; all dispositions are initially `pending_review`. It does not inspect geometry, verify position or infer physical joint count.
-3. Establish a canonical instance ID, source relative filename, source body identifier and assembly transform. Repeated leaf codes can identify different installed pieces. For non-identity instances, obtain the full source assembly transform, verify using the assembly or independent positional landmarks, and bake it into derived single-instance geometry or apply it exactly once to the derived FE/axis data. Never infer the transform from a part number or an old deck's apparent offset. Treat an unverified transform as a hold on that instance and its dependent joints.
-4. Classify by authoritative BOM/metadata, assembly function, geometry and interface evidence in that order. Names and bounding boxes propose queues. A generic bracket, panel or unknown name needs geometry evidence. A glass pillar can be structural metal; a welded nut or stud is hardware; a welded plate is a structural candidate. Distinguish rigid metal inserts from rubber bushings. A small-area part may be an important reinforcement.
+1. 与用户确定模型范围与求解 deck。对以刚度为目标的 BIW，结构裸车壳/实体模型是合理的起始范围。带胶的固定玻璃、开闭件、NVH 件、紧固件与合规件都需要明确的建模决策。记录材料来源、单位制、目标尺寸/质量准则以及任何临时材料属性。
+2. 每个源实例只盘点一次。对于带中文索引与 QA JSON 的 CATIA 交付格式，运行 `scripts/inventory.py --source <CAD> --index <index.csv> --qa <qa.json> --out <stage>`（可选 `--verify-sha`）。这是只读的元数据审计与路由建议；所有处置初始均为 `pending_review`。它不检查几何、不验证位置，也不推断物理接头数量。
+3. 建立规范的实例 ID、源相对文件名、源几何体标识与装配变换。重复的叶级代码可能代表不同的安装件。对于非单位变换的实例，获取完整的源装配变换，用装配或独立的位置地标加以验证，并将其烘焙进派生的单实例几何，或对派生的 FE/轴线数据恰好施加一次。绝不可从零件号或旧 deck 的表观偏置来推断变换。把未经核验的变换视为该实例及其关联接头的挂起项。
+4. 按权威 BOM/元数据、装配功能、几何与接口证据这一优先顺序进行分类。名称与包围盒只用于提出候选队列。通用支架、面板或未知名称需要几何证据。玻璃立柱可能是结构金属；焊接螺母或螺柱属于紧固件；焊接板件属于结构候选。区分刚性金属嵌件与橡胶衬套。小面积零件可能是重要的加强件。
 
-Use separate reviewed input lists for shell candidates, structural solid or variable-thickness candidates, hardware, glass/nonstructural candidates, connection references and unknowns. Never run a mixed target/reference directory through the mesh or weld builders. A part proposed for exclusion still needs a reason, interface impact, and review disposition.
+为壳候选、结构实体或变厚度候选、紧固件、玻璃/非结构候选、连接参考与未知项分别保留经评审的输入清单。绝不要把混合了目标件与参考件的目录直接送进网格或焊缝构建脚本。提议剔除的零件仍然需要给出理由、接口影响与评审处置。
 
-## Part meshing and exception recovery
+## 零件网格与异常恢复
 
-- `../ansa-midsurface-mesh/SKILL.md` is the single-part and batch workflow. Pilot the mesh presets and geometry recovery on representative sheet, deep draw, small reinforcement, perforated interface and suspected non-sheet parts. Retain input hashes and exact settings. Use unique output names and an instance-to-FE part/PID map; preserve separate mesh nodes at joint interfaces.
-- Run standard Skin and one documented repair retry. Review the actual class, geometry, thickness, normal, free edges, quality histogram, disconnected components, volume/mass error and material read-back for each output. A solver deck needs bound material, and any provisional values must be declared.
-- A failed Skin does not decide the part's role. Diagnose geometry gaps/overlaps, thickness distribution and intended load path. Try Casting `middle` or `autosurf` as appropriate in separate timed runs. `autosurf` does not honor project mpar/qual; recheck quality and justify use. Recover per region by manual mid-surfacing, topology repair, local remesh or variable-gauge PSHELLs. Non-shell structural parts require a verified volume mesh or a justified equivalent with interface mapping. A geometry-only or timed-out item is unresolved until its FE and interfaces pass.
-- Do not turn failed parts into omitted parts by changing the success denominator. Keep a reviewed part ledger with one row per source instance and mutually exclusive final state (`shell_accepted`, `solid_accepted`, `equivalent_accepted`, `interface_only`, `excluded_reviewed`, or `unresolved`). Record failure reason, attempts, next action, region/criticality and artifact paths. For equivalent or excluded rows document the idealisation or exclusion and its dependencies. Only accepted FE enter the structural assembly.
+- `../ansa-midsurface-mesh/SKILL.md` 是单件与批处理工作流。在具代表性的薄板、深拉延件、小加强件、带孔接口件与疑似非钣金件上先做网格预设与几何修复的试跑。保留输入哈希与精确设置。使用唯一的输出名与实例到 FE part/PID 的映射表；在接头接口处保留各自独立的网格节点。
+- 运行标准 Skin 并做一次有记录的修复重试。对每个输出复核实际分类、几何、厚度、法向、自由边、质量直方图、不连通分量、体积/质量误差与材料回读。求解 deck 必须绑定材料，任何临时值都必须声明。
+- Skin 失败并不决定零件的角色。诊断几何缝隙/重叠、厚度分布与预期传力路径。按需在独立的计时运行中尝试 Casting `middle` 或 `autosurf`。`autosurf` 不遵守项目的 mpar/qual；需重查质量并论证其使用。按区域用人工中面抽取、拓扑修复、局部重划或变厚度 PSHELL 进行恢复。非壳结构件需要经过验证的体网格，或带接口映射且有充分依据的等效模型。仅几何完成或超时的条目，在其 FE 与接口通过之前保持未解决。
+- 不要把失败零件通过修改成功分母变成省略件。维护一份经评审的零件台账，每个源实例一行，最终状态互斥（`shell_accepted`、`solid_accepted`、`equivalent_accepted`、`interface_only`、`excluded_reviewed` 或 `unresolved`）。记录失败原因、尝试次数、下一步动作、区域/关键度与产物路径。对 equivalent 或 excluded 行记录其理想化或剔除方式及其依赖。只有已接受的 FE 才能进入结构装配。
 
-## Connection extraction and realization
+## 连接提取与实现
 
-1. First save the shell/solid assembly and create an independent extraction workspace. `base.Open` can replace the active database; use explicit checkpoint/reload between stages. Map CAD body signatures (source file, body name, center/bbox, geometry evidence) to stable reference IDs. Compare imported groups and filtered/unmeasured records with source metadata; escalate differences instead of treating imported properties as the source body count.
-2. Route weld references into spot, seam or uncertain geometry; use geometric proportions, cylinders/axis, continuity and local panel intersections. Route adhesive libraries separately by reference family. A small adhesive body must not enter a weld audit. In a combined extraction JSON use `spot_audit.py --tag WELD`; add only reviewed bodies to the build input. Keep raw to candidate to accepted joint mappings many-to-many, and explicitly track duplicates, seams split into segments and multiple CAD bodies belonging to the same physical joint.
-3. Use the appropriate skill and run its local verification after each stage:
+1. 先保存壳/实体装配，并创建独立的提取工作区。`base.Open` 会替换当前数据库；阶段之间使用显式的检查点/重载。将 CAD 几何体签名（源文件、几何体名、中心/包围盒、几何证据）映射到稳定的参考 ID。把导入的分组以及过滤/未测量记录与源元数据作对比；发现差异要上报升级，而不是把导入属性当作源几何体数量。
+2. 把焊缝参考分路由到点焊、缝焊或不确定几何；依据几何比例、圆柱/轴线、连续性与局部板件相交关系来判断。胶粘库按参考族单独路由。小的胶粘体不得进入焊缝审计。在合并的提取 JSON 中使用 `spot_audit.py --tag WELD`；只把经评审的几何体加入构建输入。保持 raw → candidate → accepted 接头映射为多对多，并显式跟踪重复项、被拆成多段的缝以及属于同一物理接头的多个 CAD 几何体。
+3. 按阶段选用相应的技能，并在每个阶段后运行其本地验证：
 
-| Family | Skill and representation | Evidence |
+| 类别 | 技能与表示 | 证据 |
 | --- | --- | --- |
-| Spot weld | `../ansa-spot-weld/SKILL.md` — ACM solid + RBE3 | known intersected layers, correct PIDs, FE read-back, fallback separately justified |
-| Seam weld | `../ansa-seam-weld/SKILL.md` — centerline and selected FE representation | matched plate pair, original length vs realized segment length, partial segments |
-| Structural/patch adhesive | `../ansa-adhesive-connection/SKILL.md` — RBE3-HEXA-RBE3 or verified equivalent | two intended plates, gap, class/material, no collapsed bricks, forced gap record |
-| Bolts/studs | `../ansa-bolt-connection/SKILL.md` — RBE2 ring and CBAR or single-side interface | coaxial holes, actual ring coverage, orientation/diameter and intended pair |
-| Rubber bushings | `../ansa-bushing-connection/SKILL.md` — RBE2/CBUSH/PBUSH | rubber and bore confirmed, local axes and six stiffness values, source/placeholder |
+| 焊点 | `../ansa-spot-weld/SKILL.md` — ACM 实体 + RBE3 | 已知相交层数、正确的 PID、FE 回读、回退项单独论证 |
+| 焊缝 | `../ansa-seam-weld/SKILL.md` — 中心线与选定的 FE 表示 | 匹配的板对、原始长度对比实现的段长度、部分段 |
+| 结构/贴片胶粘 | `../ansa-adhesive-connection/SKILL.md` — RBE3-HEXA-RBE3 或经验证的等效形式 | 两块预期的板件、间隙、类别/材料、无塌陷砖、强制间隙记录 |
+| 螺栓/螺柱 | `../ansa-bolt-connection/SKILL.md` — RBE2 环与 CBAR，或单侧接口 | 同轴孔、实际环覆盖、朝向/直径与预期配对 |
+| 橡胶衬套 | `../ansa-bushing-connection/SKILL.md` — RBE2/CBUSH/PBUSH | 橡胶与孔口已确认、局部轴与六个刚度值、来源/占位值 |
 
-4. Candidate support from distance searches is a prefilter. Confirm true mating surfaces, normals/stack order, local mesh and designed interface. Never globally expand a radius just to increase realization coverage. For one-side/floating references, first check position, missing structural parts, repeated geometry, excluded partners and local mesh. Retry only after diagnosing a specific cause. Keep excluded-part connections and unresolved connections visible with a reason, and distinguish from confirmed valid joints. A missing part on a major load path blocks final model acceptance.
-5. Use one consistent ID namespace and retain a local-to-global mapping for GRID/EID/PID/MID and actual created FE IDs. Builders that assemble `nas_dir` from scratch can discard earlier connections; inspect their entry point and integrate through a verified cumulative checkpoint or explicit delta with ID collision checks. Preserve connection definitions and representations in the ANSA database. Verify earlier stage counts/identity after every later stage. Never globally equivalence nodes across separate shell parts or alter existing joint representations to clear a check without engineering evidence.
+4. 由距离搜索得到的候选支撑只是预筛。确认真实贴合面、法向/叠层顺序、局部网格与设计接口。绝不要为了抬高实现覆盖率而全局扩大搜索半径。对于单侧/悬空参考，先检查位置、缺失的结构件、重复几何、被剔除的配对件与局部网格。只有在诊断出具体原因之后才重试。把被剔除零件的连接与未解决的连接连同原因一并保持可见，并与确认有效的接头区分开。主传力路径上缺少零件会阻塞最终模型验收。
+5. 使用统一的 ID 命名空间，并保留 GRID/EID/PID/MID 以及实际创建的 FE ID 的局部到全局映射。从零装配 `nas_dir` 的构建脚本可能丢弃先前的连接；检查它们的入口点，并通过经过验证的累积检查点，或带 ID 冲突检查的显式增量来整合。在 ANSA 数据库中保留连接的定义与表示。后续每个阶段完成后，都要复核之前阶段的计数/身份。绝不要为了通过某项检查而在相互独立的壳零件之间做全局 equivalence 节点，或改动已有的接头表示，除非有工程依据。
 
-## Final engineering gates and deliverables
+## 最终工程门禁与交付物
 
-- Reconcile every source instance and every connection reference. Report structural coverage using required structural instances as the denominator, and joint coverage using validated in-scope physical joint candidates. Publish both the numerator and denominator. For seams also report covered length; keep CAD body/group counts separate.
-- Audit full assembled FE and the exported Nastran deck: unique IDs and valid references; property and material closure; grid dependency conflicts by DOF; orphan/disconnected structural components; degenerate elements; local shell/solid quality, thickness/gap; connection representation and intended endpoint read-back. Compare entire deck before/after each connection stage and audit cross-family RBE/MPC conflicts. Use `seam_solver_prep.py` for read-only rigid dependency diagnostics where applicable; its rigid conversion is a separate modelling choice, not a general repair.
-- Reopen final `.ansa` in an independent session and read the exported `.nas` back. If solver and materials are available, run a data check plus a small, justified stiffness/connectivity smoke load with explicit constraints (or free-free modal diagnostic). Record solver errors/warnings, load/reaction balance, rigid modes or displacement and load-path anomalies. This validates model behaviour under the stated assumptions; design-level results require authoritative materials, geometry and connection specifications.
-- Save source ledger, part and connection exception ledgers, raw/processed QA, settings and provenance; intermediate checkpoints, final ANSA/NAS and screenshots showing structure, mesh details and each connection family. Provide a sanitized case page with measured counts, verified recovery examples, engineering tradeoffs, before/after visuals and honest limitations. Raw geometry, full solver decks, identifiers and sensitive vehicle images remain local unless the user confirms disclosure rights.
+- 对每个源实例与每个连接参考进行核对。结构覆盖率以必需的结构实例为分母报告，接头覆盖率以已验证且属于范围内的物理接头候选为分母报告。分子与分母都要公布。缝焊还要报告覆盖长度；CAD 几何体/分组的计数单独保留。
+- 审计完整的装配 FE 与导出的 Nastran deck：ID 唯一且引用有效；属性与材料闭环；按自由度检查网格依赖冲突；孤立/不连通的结构分量；退化单元；局部壳/实体质量、厚度/间隙；连接表示与预期端点的回读。在每个连接阶段前后比较整个 deck，并审计跨家族的 RBE/MPC 冲突。适用时用 `seam_solver_prep.py` 做只读的刚性依赖诊断；它的刚性转换是单独的建模选择，不是通用修复。
+- 在独立会话中重新打开最终的 `.ansa`，并回读导出的 `.nas`。若求解器与材料可用，运行 data check，再加一次小型、有依据的刚度/连通性 smoke 载荷，带显式约束（或自由-自由模态诊断）。记录求解器错误/警告、载荷/反力平衡、刚体模态或位移与传力路径异常。这在所述假设下验证了模型行为；设计级结果需要权威的材料、几何与连接规范。
+- 保存源清单、零件与连接异常台账、原始/处理后的 QA、设置与溯源信息；中间检查点、最终的 ANSA/NAS，以及展示结构、网格细节与各连接类别的截图。提供一份脱敏的案例页面，包含实测计数、已验证的恢复示例、工程权衡、前后对比图与如实的局限性说明。原始几何、完整的求解 deck、标识符与敏感车辆图像留在本地，除非用户确认可以披露。
 
-For a project with a local case plan, use its reviewed acceptance schedule and data-specific execution prompts. Keep project-specific targets tied to that project's scope and evidence.
+对于带有本地案例计划的项目，使用其经评审的验收日程与针对具体数据的执行提示词。项目特定的目标要与该项目自身的范围和证据绑定。

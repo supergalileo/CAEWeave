@@ -1,53 +1,49 @@
 ---
 name: ansa-seam-weld
-description: Build seam-weld connections in ANSA from weld-bead solids — read each bead's centerline, rebuild it as a 3D curve, and drive ANSA's own connection manager (CreateConnectionLine SeamLine_Type → AutoSetConnectivity → SetWeldPosition → RealizeConnections) so every weld position becomes a shared node. Output can be rigid RBE2 links, an elastic CBAR post-pass, or a solid weld brick (CHEXA) with an RBE3 spider on each plate for stress work. Use for requests such as "把焊缝几何转成 seam line 建连接", "焊缝自动生成连接", "焊道用 RBE2/CBAR 建出来", "焊缝用实体单元加 RBE3", "六面体焊缝", "把焊缝连到两块板", "RBE2 转 bar 单元", "seam weld from weld beads", "solid weld with RBE3", or whenever a shell model of independently meshed panels carries weld beads as tube solids and the joints must become solver-ready. Also use it when an existing seam weld is judged wrong because a connection names only one part, the weld positions sit off the bead, RealizeConnections produced nothing, or the weld has to carry stress rather than act as a rigid clamp.
+description: 在 ANSA 中由焊道实体（weld-bead solids）构建焊缝连接——读取每条焊道的中心线，将其重建为 3D 曲线，并驱动 ANSA 自带的连接管理器（CreateConnectionLine SeamLine_Type → AutoSetConnectivity → SetWeldPosition → RealizeConnections），使每个焊缝位置成为一个共享节点。输出可以是刚性 RBE2 连接、弹性 CBAR 后处理，或用于应力分析的实体焊缝砖体（CHEXA）加每块板上的 RBE3 蛛网。适用于 "把焊缝几何转成 seam line 建连接"、"焊缝自动生成连接"、"焊道用 RBE2/CBAR 建出来"、"焊缝用实体单元加 RBE3"、"六面体焊缝"、"把焊缝连到两块板"、"RBE2 转 bar 单元"、"seam weld from weld beads"、"solid weld with RBE3" 等请求，或任何独立网格划分的面板壳模型以管状实体携带焊道、且接头需要变成求解器可用状态的场景。同样适用于现有焊缝被判为错误的情况——连接只指到一个零件、焊缝位置偏离焊道、RealizeConnections 没有产出任何东西，或焊缝需要传递应力而不是充当刚性夹持。
 agent_created: true
 ---
 
-# ANSA seam welds from weld-bead solids
+# ANSA 中由焊道实体构建焊缝
 
-Turn a folder of weld-bead tubes plus a shell model into solver-ready seam welds:
-one centerline per bead, one connection per centerline, one RBE2 per plate per
-weld position.
+把一文件夹的焊道管体加一个壳模型变成求解器可用的焊缝：
+每条焊道一条中心线，每条中心线一个连接，每块板在每个焊缝位置一个 RBE2。
 
-## What the result must contain
+## 结果必须包含什么
 
-- **one connection per bead centerline**, `SeamLine_Type`, naming **two parts**
-  (or one, for a deliberate self-weld)
-- **a FE representation on every connection kept** — a connection with no RBE2
-  is bookkeeping, not a weld
-- **one RBE2 per weld position per plate**: a shared node, `CM=123`, tied to one
-  node on each side. Two RBE2 per position for a two-plate joint
-- **or, in the elastic variant, one CBAR per RBE2** — `PBARL ROD`, `DIM1` equal
-  to the bead diameter, and the diameter present in the exported card
-- **or, for stress work, a solid weld** — CHEXA bricks through each joint with an
-  RBE3 spider on each plate, a `PSOLID` whose material exists in the deck, and
-  the connections that fell back to RBE2 listed explicitly
-- **no grid used by nothing** — a node that belongs to no element and no RBE2 is
-  a singular DOF
-- shell count grows a little, because inserting a weld node splits a shell
+- **每条焊道中心线一个连接**，`SeamLine_Type`，指名**两个零件**
+  （若是有意的自焊则为一个）
+- **每个保留的连接都有 FE 表示**——没有 RBE2 的连接只是记账，不是焊缝
+- **每块板在每个焊缝位置一个 RBE2**：一个共享节点，`CM=123`，每侧各连到一个
+  节点。两板接头每个位置两个 RBE2
+- **或者，在弹性变体中，每个 RBE2 一个 CBAR**——`PBARL ROD`，`DIM1` 等于
+  焊道直径，且导出的卡片里确实带有该直径
+- **或者，用于应力分析时，用实体焊缝**——CHEXA 砖体穿过每个接头，每块板上一个
+  RBE3 蛛网，`PSOLID` 的材料在 deck 中存在，并明确列出回退为 RBE2 的连接
+- **没有不被任何东西使用的 GRID**——不属于任何单元也不属于任何 RBE2 的节点是
+  奇异自由度
+- 壳数量会略有增加，因为插入焊缝节点会拆分一个壳
 
-## When to use
+## 何时使用
 
-A shell model whose parts were meshed **independently** (no shared nodes), and
-whose joints exist as weld-bead geometry (tubes, `welding` bodies, laser-weld
-strips). The beads must be solids or faces — this skill projects lines, so a bead
-that is only a line in the CAD is not an input.
+零件被**独立**划分网格（没有共享节点）的壳模型，且其接头以焊道几何形式存在
+（管体、`welding` 几何体、激光焊条带）。焊道必须是实体或面——本技能做的是投影线，
+因此 CAD 中只是一条线的焊道不能作为输入。
 
-Not for: spot welds that are spheres (use `SpotweldPoint_Type`), adhesive
-(`AdhesiveLine_Type`), hemming, or structural bolts (`ansa-bolt-connection`).
-Not for a model where the parts already share nodes.
+不适用于：球状的焊点（用 `SpotweldPoint_Type`）、胶粘
+（`AdhesiveLine_Type`）、包边，或结构螺栓（`ansa-bolt-connection`）。
+也不适用于零件之间已经共享节点的模型。
 
-## Prerequisites
+## 前置条件
 
-- `ansa_status` reports `connected: true`. **Use `mode="gui"`**: `SetWeldPosition`
-  is documented as GUI-only for the manual method, and screenshots are the
-  cheapest way to confirm the weld positions landed.
-- The meshed parts as one `.nas` per part, plus the bead STEP files, one per bead.
-- ANSA 24.1.2 verified. On another release re-check the traps below: the FE
-  parameter names are neither documented nor validated.
+- `ansa_status` 报告 `connected: true`。**使用 `mode="gui"`**：文档说明
+  `SetWeldPosition` 的手动方法仅支持 GUI，而且截图是确认焊缝位置是否落下的
+  最省事方式。
+- 已网格化的零件，每个零件一个 `.nas`，加上焊道的 STEP 文件，每条焊道一个。
+- 已在 ANSA 24.1.2 验证。换用其他版本时重新检查下面的陷阱：FE 参数名既没有
+  文档也没有校验。
 
-## Topology
+## 拓扑
 
 ```
 plate A node ──RBE2_A(GN = weld node, CM = 123)
@@ -57,18 +53,17 @@ plate A node ──RBE2_A(GN = weld node, CM = 123)
 plate B node ──RBE2_B(GN = weld node, CM = 123)
 ```
 
-A two-plate seam therefore owns **2 RBE2 per weld position**. The weld node is
-new; both plates keep their own mesh, which is the whole point.
+因此一个两板焊缝**每个焊缝位置拥有 2 个 RBE2**。焊缝节点是新建的；两块板各自
+保留自己的网格，这正是关键所在。
 
-## Workflow
+## 工作流
 
-For a full BIW, use `../ansa-biw-preprocess/SKILL.md` for source-to-segment
-mapping and cumulative assembly integration. A split centerline still belongs
-to its original reference; report original and realized lengths, partial
-segments and unresolved partner plates. Before using a builder that imports
-individual NAS files, verify that preceding joint representations survive.
+对于完整的白车身（BIW），使用 `../ansa-biw-preprocess/SKILL.md` 做源到分段的
+映射与累积装配整合。被拆分的中心线仍归属于其原始参考；要报告原始长度与实现长度、
+部分段以及未解决的配对板件。在使用逐个导入 NAS 文件的构建脚本之前，先验证先前
+的接头表示是否保留下来。
 
-Four stages. Each writes JSON, so a failure never costs the previous stage.
+四个阶段。每个阶段都写出 JSON，因此某一步失败不会让前一阶段的成果白费。
 
 ```
 scripts/seam_audit.py    offline geometry check (no ANSA, no license)
@@ -78,33 +73,30 @@ scripts/seam_chunks.py   fallback for the seams the manager refuses
 scripts/seam_final.py    cleanup, acceptance numbers, deck export
 ```
 
-### Passing parameters — every stage refuses to run without them
+### 传参——没有参数每个阶段都拒绝运行
 
-There are **no default paths**. The scripts used to carry the reference model's
-folders (`<project>/beads`, `<out>/weld`) and run themselves on a bare `exec()`, so
-an agent with no context welded the wrong (or no) model and still saw success. Now
-`PARAMS` is mandatory and its required keys are checked before the stage starts:
+**没有默认路径**。脚本过去自带参考模型的文件夹（`<project>/beads`、`<out>/weld`）
+并且在裸 `exec()` 下就自行运行，结果没有上下文的智能体焊错了（或者根本没焊）
+模型，却仍然看到成功。现在 `PARAMS` 是必需的，且在阶段开始前会检查其必需键：
 
-| script | entry | required keys |
+| 脚本 | 入口 | 必需键 |
 |---|---|---|
 | `seam_extract.py` | `extract(PARAMS)` | `folder` |
 | `seam_build.py` | `run(PARAMS)` | `nas_dir`, `seams_json`, `fe_type` |
-| `seam_chunks.py` | `run(PARAMS)` | `bad_json`, `probe_xml` (optional: `fe_type`) |
-| `seam_final.py` | `run(PARAMS)` | `probe_xml` (optional: `nas`, `delete_unused`, `delete_no_fe`, `out_json`) |
+| `seam_chunks.py` | `run(PARAMS)` | `bad_json`, `probe_xml`（可选：`fe_type`） |
+| `seam_final.py` | `run(PARAMS)` | `probe_xml`（可选：`nas`, `delete_unused`, `delete_no_fe`, `out_json`） |
 | `rbe2_to_bar.py` | `run(PARAMS)` | `work_dir` |
-| `solid_rep.py` | `run(PARAMS)` | none, but `PARAMS` must be non-empty |
-| `shell_rep.py` | `run(PARAMS)` | none, but `PARAMS` must be non-empty |
+| `solid_rep.py` | `run(PARAMS)` | 无，但 `PARAMS` 必须非空 |
+| `shell_rep.py` | `run(PARAMS)` | 无，但 `PARAMS` 必须非空 |
 
-Both refusals carry the marker `MCP_PRECONDITION:` in the exception text, e.g.
-`RuntimeError("MCP_PRECONDITION: seam_build: PARAMS is missing fe_type")`. The
-connector reads that marker as *"the script refused its input before touching the
-model"*: it files the operation as a clean failure and leaves it **safe to retry**,
-instead of `PARTIAL`, which would block the retry because the model might already
-have changed. Nothing is executed when the guard fires, so a corrected `PARAMS`
-goes straight back in. Do not drop the marker and do not work around the guard by
-editing the script.
+两种拒绝都会在异常文本中带有标记 `MCP_PRECONDITION:`，例如
+`RuntimeError("MCP_PRECONDITION: seam_build: PARAMS is missing fe_type")`。
+连接器把该标记读作*"脚本在触碰模型之前就拒绝了输入"*：它把该操作记作一次
+干净失败，并保持**可安全重试**，而不是 `PARTIAL`——后者会阻止重试，因为模型
+可能已经改变。守卫触发时没有任何东西被执行，因此改正后的 `PARAMS` 可以直接
+重新传入。不要去掉该标记，也不要通过修改脚本来绕过守卫。
 
-Two equivalent ways to run a stage:
+运行一个阶段的两种等价方式：
 
 ```python
 # 1. set PARAMS, then exec — the script runs itself with your parameters
@@ -118,26 +110,24 @@ exec(open(r"<skill>/scripts/seam_extract.py", encoding="utf-8").read(), globals(
 RESULT = extract(PARAMS)    # run(PARAMS) for every other script
 ```
 
-`_SEAM_AUTORUN` is the only switch. It is read from `globals()` *of the namespace
-you exec into*, so set it there, and set it **before** the `exec`, not after. It
-also **sticks**: once a session has it `False`, every later `exec` in that same
-namespace stays quiet too, which is exactly what you want when you drive each stage
-with `run(PARAMS)` yourself. Set it back to `True` (or `del _SEAM_AUTORUN`) if the
-next stage should run itself again.
+`_SEAM_AUTORUN` 是唯一的开关。它从*你 exec 进去的那个命名空间的* `globals()`
+读取，所以要设在那里，并且要在 `exec` **之前**设置，而不是之后。它还会**粘住**：
+一旦某个会话把它设为 `False`，同一命名空间里后续的每次 `exec` 也都保持安静，
+当你自己用 `run(PARAMS)` 驱动每个阶段时这正是你想要的。如果下一个阶段应该自行
+运行，把它设回 `True`（或 `del _SEAM_AUTORUN`）。
 
-### 0. Audit the geometry first
+### 0. 先审计几何
 
 ```bash
 python scripts/seam_audit.py --nas-dir <out>/parts --seams _seam_lines.json --radius 3
 ```
 
-Reports, per bead, the distance to the nearest shell node and how many **distinct
-parts** sit within the radius. A bead with one part in range is a self-weld or a
-weld to a part that was never meshed; a bead hundreds of mm from any node cannot
-be welded by any radius. Do this before spending license time — on the reference
-model 118 of 145 seams had two parts at 3 mm, 16 had one, 5 had none.
+按焊道报告到最近壳节点的距离，以及半径范围内有多少个**不同零件**。范围内只有
+一个零件的焊道是自焊，或焊到一个从未网格化的零件；离任何节点几百 mm 的焊道用
+任何半径都焊不上。在消耗 license 时间之前先做这一步——在参考模型上，145 条缝
+中有 118 条在 3 mm 处有两个零件，16 条有一个，5 条没有。
 
-### 1. Extract the centerlines (ANSA)
+### 1. 提取中心线（ANSA）
 
 ```python
 PARAMS = {"folder": r"<case>/beads",                    # one .stp/.step per bead
@@ -146,13 +136,12 @@ exec(open(r"<skill>/scripts/seam_extract.py", encoding="utf-8").read(), globals(
 RESULT
 ```
 
-`base.Open` on a CAD file **replaces the database**, so each bead is opened,
-measured and discarded; only the JSON survives. The axis comes from
-`base.CreateCurvesAtTubesCenterLine(faces)`, which returns
-`{curve: {"diameter": d}}`, and is then sampled at 15 stations with
-`base.EvaluateCurvePoint(curve, u)`.
+对 CAD 文件调用 `base.Open` 会**替换数据库**，所以每条焊道都是打开、测量、随即
+丢弃；只有 JSON 留下来。轴线来自 `base.CreateCurvesAtTubesCenterLine(faces)`，
+它返回 `{curve: {"diameter": d}}`，然后用 `base.EvaluateCurvePoint(curve, u)`
+在 15 个站位上采样。
 
-### 2. Build the connections (ANSA)
+### 2. 构建连接（ANSA）
 
 ```python
 PARAMS = {"nas_dir": r"<case>/parts",                   # one .nas per meshed part
@@ -164,19 +153,16 @@ exec(open(r"<skill>/scripts/seam_build.py", encoding="utf-8").read(), globals())
 RESULT
 ```
 
-Assembles the parts, rebuilds one spline per centerline, creates one
-`SeamLine_Type` connection per curve with **empty connectivity**, attaches the
-plates in a distance sweep, places the weld positions, and realises once at the
-end.
+装配零件，为每条中心线重建一条样条，为每条曲线创建一个 `SeamLine_Type` 连接
+且**连通性为空**，按距离扫描挂接板件，放置焊缝位置，并在末尾统一实现一次。
 
-### 3. Sweep the radius, do not just enlarge it
+### 3. 扫描半径，而不是单纯放大它
 
-Default `steps = [(3.0, 2), (5.0, 2), (6.0, 1), (10.0, 1)]` as
-`(search_distance, find_exactly)`. The second value is not a detail: `(40.0, 2)`
-finds a dozen parts and satisfies nothing, which is exactly how 21 seams stayed
-empty while a wider radius was being tried.
+默认 `steps = [(3.0, 2), (5.0, 2), (6.0, 1), (10.0, 1)]`，形式为
+`(search_distance, find_exactly)`。第二个值不是细节：`(40.0, 2)`
+会找到十几个零件却什么也满足不了，21 条缝正是在尝试更大半径时一直为空。
 
-### 4. Chunk what the manager still refuses
+### 4. 把管理器仍然拒绝的切成小块
 
 ```python
 PARAMS = {"bad_json": r"<case>/_bad_ids.json",          # the ids seam_build lost
@@ -188,24 +174,23 @@ exec(open(r"<skill>/scripts/seam_chunks.py", encoding="utf-8").read(), globals()
 RESULT
 ```
 
-Cuts each failing line into ~20 mm pieces and re-runs the same chain on the
-pieces. On the reference model 22 seams produced 97 pieces, 13 of which welded.
-Keep the original connection until all eligible pieces have verified FE
-representations. Even when `delete_originals=True`, partially realized lines
-are retained with the per-original chunk audit in `original_results`.
-`fe_type` defaults to
-`RBE2`; pass the same representation the main pass used, or the chunk pass puts
-rigid spiders back into a quad-welded deck.
+把每条失败的线切成约 20 mm 的小段，并对这些小段重跑同一条链。在参考模型上，
+22 条缝产生了 97 个小段，其中 13 个焊上了。在所有合格小段都验证有 FE 表示之前，
+保留原始连接。即便 `delete_originals=True`，部分实现的线也会保留，并在
+`original_results` 中带有按原始线的小段审计。
+`fe_type` 默认为
+`RBE2`；请传入与主流程相同的表示，否则小段流程会把刚性蛛网重新放进已用四边形
+焊接的 deck 里。
 
-Two-part connectivity is not proof of a weld: `seam_final` reports
-`n_conn_no_fe` for connections that name two plates but own no element (the quad
-patterns refuse a joint they do not recognise without falling back). Use
-`delete_no_fe` to remove them rather than counting them as delivered.
-`shell_rep` reports `degenerate_removed` (unclaimed RBE2 / stunted RBE3) and
-`orphan_properties`; the latter is reported, never deleted - removing a PSHELL
-on a loaded deck once renumbered every GRID.
+双零件连通性并不能证明焊上了：`seam_final` 会为指名了两块板却不拥有任何单元的
+连接报告
+`n_conn_no_fe`（四边形模式遇到不认识的接头会拒绝，而不回退）。用
+`delete_no_fe` 删除它们，而不要算作已交付。
+`shell_rep` 报告 `degenerate_removed`（无人认领的 RBE2 / 发育不良的 RBE3）和
+`orphan_properties`；后者只报告，绝不删除——在有载荷的 deck 上删除一个 PSHELL
+曾导致每个 GRID 都被重新编号。
 
-### 5. Accept and export
+### 5. 验收并导出
 
 ```python
 PARAMS = {"probe_xml": r"<case>/_final_probe.xml",
@@ -217,41 +202,38 @@ exec(open(r"<skill>/scripts/seam_final.py", encoding="utf-8").read(), globals())
 RESULT
 ```
 
-Deletes the connections that never reached two parts, counts what is left, checks
-for floating grids, and - when `nas` is given - exports the deck and reads it back
-to prove the welds are in it. The read-back raises `MCP_VERIFY_FAILED:` when the
-deck carries fewer RBE2 than the model has two-node RBE2, or when the file is
-empty; a GRID count mismatch is only printed. Without `nas` no deck is written.
+删除从未达到两个零件的连接，统计剩余项，检查悬空网格，并且——当给出 `nas` 时——
+导出 deck 再回读，以证明焊缝确实在其中。当 deck 携带的 RBE2 少于模型中的两节点
+RBE2 数量，或文件为空时，回读会抛出 `MCP_VERIFY_FAILED:`；GRID 数量不一致只会
+打印出来。不给 `nas` 则不写 deck。
 
-### 5b. Offline solver preflight for rigid seam assemblies
+### 5b. 刚性焊缝装配的离线求解器预检
 
-Run the preflight on the exported deck before applying a stiffness load case:
+在施加刚度工况之前，对导出的 deck 运行预检：
 
 ```bash
 python scripts/seam_solver_prep.py <case>/seam_welded.nas --report <case>/rigid_audit.json
 ```
 
-The audit checks duplicate dependent RBE2 DOFs, nodes appearing as both master
-and dependent, missing node references and triangle angles under 3°. It does
-not claim solver acceptance. `seam_final` also records `n_conn_realized` and
-`conn_unused` so that positioned connections are distinguishable from FE.
+该审计检查重复的 RBE2 从属自由度、同时作为主节点和从属节点出现的节点、缺失的
+节点引用，以及小于 3° 的三角形角度。它不宣称已通过求解器验收。`seam_final`
+还记录 `n_conn_realized` 和
+`conn_unused`，以便把已定位的连接与 FE 区分开。
 
-If the engineering choice is a full six-DOF rigid seam, a new shell-only deck
-can be prepared explicitly. The source deck is preserved:
+如果工程上选择六自由度全刚性焊缝，可以显式准备一份新的纯壳 deck。源 deck 会被
+保留：
 
 ```bash
 python scripts/seam_solver_prep.py <case>/seam_welded.nas --rigid-6dof --repair-slivers --out <case>/seam_prepared.nas --report <case>/prep.json
 ```
 
-The optional sliver repair collapses only a short free edge onto a welded node,
-with a non-rigid endpoint, exactly two same-property shells, and at most 1%
-local area change. Other defects remain flagged for remeshing. This rewrite
-accepts a bare shell/weld assembly, before applying other RBE2s, loads or SPCs;
-promoting CM=123 to CM=123456 is a joint stiffness assumption. The prepared file
-is published only after reading it back and repeating the audit. Run the actual
-solver quality checks on the completed analysis deck.
+可选的碎边（sliver）修复只会把一条短自由边坍缩到一个已焊接节点上，要求另一端点为
+非刚性、恰好两个同属性的壳、局部面积变化至多 1%。其他缺陷仍被标记为需重新网格化。
+此重写只接受裸的壳/焊缝装配，即在施加其他 RBE2、载荷或 SPC 之前；把 CM=123
+提升为 CM=123456 是一种接头刚度假设。准备好的文件只有在回读并重复审计之后才会
+发布。对完成后的分析 deck 运行真正的求解器质量检查。
 
-### 6. Optional: make the weld elastic (RBE2 → CBAR)
+### 6. 可选：让焊缝变为弹性（RBE2 → CBAR）
 
 ```python
 PARAMS = {"work_dir": r"<case>/weld",
@@ -262,23 +244,22 @@ exec(open(r"<skill>/scripts/rbe2_to_bar.py", encoding="utf-8").read(), globals()
 RESULT
 ```
 
-Replaces every two-node RBE2 with one CBAR of `PBARL ROD`, `DIM1` = bead
-diameter. Run it as a post-pass on the realised model: the connection manager
-cannot produce bars (see traps), so this is the only route to an elastic weld.
+把每个两节点 RBE2 替换为一个 `PBARL ROD` 的 CBAR，`DIM1` = 焊道
+直径。把它作为后处理跑在已实现的模型上：连接管理器
+无法生成杆单元（见陷阱），所以这是得到弹性焊缝的唯一途径。
 
-Each weld position becomes `plate A -- bar -- weld node -- bar -- plate B`. That
-is mechanically the same as one bar of the full length: two collinear bars in
-series give `EA/L1 + EA/L2 = EA/L`, and the intermediate node adds no stiffness.
+每个焊缝位置变成 `plate A -- bar -- weld node -- bar -- plate B`。这在力学上
+等同于一根全长杆：两根串联的共线杆给出 `EA/L1 + EA/L2 = EA/L`，中间的节点不增加
+刚度。
 
-Spiders with three or more nodes are skipped on purpose — that is the bolt
-pattern, and collapsing a spider to a single bar would connect only one slave.
+三个或更多节点的蛛网被故意跳过——那是螺栓模式，把蛛网坍缩成单根杆只会连接
+一个从节点。
 
-Switching representation changes the answer: RBE2 is a rigid clamp (stiff, never
-for weld strength or fatigue), CBAR is an elastic rod. Say which one the deck
-contains, and re-run the modal check after switching — the first elastic modes
-move.
+切换表示会改变答案：RBE2 是刚性夹持（很硬，绝不可用于焊缝强度或疲劳），
+CBAR 是弹性杆。要说明 deck 里装的是哪一种，并在切换后重跑模态检查——最先出现的
+弹性模态会变化。
 
-### 7. Optional: weld as a solid — CHEXA brick + RBE3
+### 7. 可选：以实体焊缝焊接——CHEXA 砖体 + RBE3
 
 ```python
 PARAMS = {"fe_rep": "RBE3-HEXA-RBE3",
@@ -290,57 +271,54 @@ exec(open(r"<skill>/scripts/solid_rep.py", encoding="utf-8").read(), globals())
 RESULT
 ```
 
-The connection manager can build the weld itself as a **solid**: FE
-representation `RBE3-HEXA-RBE3` puts a CHEXA brick through the joint with an RBE3
-spider on each plate. This is the representation to hand to a stress or fatigue
-job; RBE2 and CBAR are idealisations that carry no weld stress.
+连接管理器本身就能把焊缝建成**实体**：FE
+表示 `RBE3-HEXA-RBE3` 在接头中穿过一块 CHEXA 砖体，每块板上带一个 RBE3
+蛛网。这是交给应力或疲劳分析作业的表示；RBE2 和 CBAR 是不承载焊缝应力的
+理想化。
 
-Two conditions decide whether it works, and both fail silently:
+两个条件决定它能否工作，而且两者都会静默失败：
 
-| condition | symptom when wrong |
+| 条件 | 出错时的症状 |
 |---|---|
-| `W` (weld width) must be > 0 | the card defaults to `W = 0`, and `RealizeConnections` then returns **0** with no elements — not the RBE2 fallback, nothing |
-| the weld material must exist in the deck | ANSA creates a MAT1 while realising and **leaves it out of the export**, so `PSOLID` points at a missing material |
+| `W`（焊缝宽度）必须 > 0 | 卡片默认 `W = 0`，此时 `RealizeConnections` 返回 **0** 且没有单元——不是回退到 RBE2，而是什么都没有 |
+| 焊缝材料必须存在于 deck 中 | ANSA 在实现时创建 MAT1，却**不把它写入导出**，于是 `PSOLID` 指向一个缺失的材料 |
 
-`solid_rep.py` sets `W`, applies the pattern defaults, realises, and patches the
-missing `MAT1` after export.
+`solid_rep.py` 会设置 `W`，应用模式默认值，实现，并在导出后补上缺失的 `MAT1`。
 
-**The weld thickness is a parameter, not a consequence of the gap.** The pattern
-owns its own settings, named `<Type>_<Pattern>_<Field>` and stored in the ANSA
-profile defaults (`config/<Profile>.defaults`, e.g. `NVH.defaults`):
+**焊缝厚度是一个参数，而不是间隙的结果。** 该模式拥有自己的设置，命名为
+`<Type>_<Pattern>_<Field>`，存放在 ANSA profile 默认值中
+（`config/<Profile>.defaults`，例如 `NVH.defaults`）：
 
-| key | meaning | default |
+| 键 | 含义 | 默认值 |
 |---|---|---|
-| `SeamLine_RBE3_HEXA_RBE3_Height` | weld thickness, mm | empty → follow the plate gap |
-| `SeamLine_RBE3_HEXA_RBE3_StepLength` | weld position spacing, mm | empty → auto (~10 mm at 5 mm mesh) |
-| `SeamLine_RBE3_HEXA_RBE3_NumOfLayers` | elements through the thickness | 1 |
-| `SeamLine_RBE3_HEXA_RBE3_NumOfStripes` | elements across the width | 1 |
+| `SeamLine_RBE3_HEXA_RBE3_Height` | 焊缝厚度，mm | 空 → 跟随板间隙 |
+| `SeamLine_RBE3_HEXA_RBE3_StepLength` | 焊缝位置间距，mm | 空 → 自动（5 mm 网格下约 10 mm） |
+| `SeamLine_RBE3_HEXA_RBE3_NumOfLayers` | 厚度方向的单元数 | 1 |
+| `SeamLine_RBE3_HEXA_RBE3_NumOfStripes` | 宽度方向的单元数 | 1 |
 
-Reach them only through `connections.SetDefault(("SeamLine_RBE3_HEXA_RBE3_Height", "2.0"))`.
-Measured on the reference model:
+只能通过 `connections.SetDefault(("SeamLine_RBE3_HEXA_RBE3_Height", "2.0"))`
+访问它们。在参考模型上实测：
 
-| `Height` | bricks | measured thickness |
+| `Height` | 砖体数 | 实测厚度 |
 |---|---|---|
-| cleared | 832 | 0 – 2.64, median 0.49 (follows the gap, collapses where coplanar) |
-| 1.0 | 988 | exactly 1.00 |
-| 2.0 | 988 | exactly 2.00 |
-| 3.0 | 988 | exactly 3.00 |
-| 3.0 with `NumOfLayers=2` | 948 | 1.50 per layer |
+| 清空 | 832 | 0 – 2.64，中位数 0.49（跟随间隙，共面处坍缩） |
+| 1.0 | 988 | 恰好 1.00 |
+| 2.0 | 988 | 恰好 2.00 |
+| 3.0 | 988 | 恰好 3.00 |
+| 3.0 且 `NumOfLayers=2` | 948 | 每层 1.50 |
 
-Setting the thickness also **rescues degenerate positions**: 118 of 133 seams
-realise with `Height` cleared, 132 of 133 with it set, because a fixed thickness
-lets a brick exist where the two mid-surfaces coincide.
+设置厚度还能**挽救退化位置**：`Height` 清空时 133 条缝中有 118 条实现，
+设置后 133 条中有 132 条实现，因为固定厚度让砖体在两个中面重合处也能存在。
 
-Penta variant: `RBE3-PENTA-RBE3` produced **zero elements at every width tried
-(2 / 4 / 6 mm)**, so this release offers the hexa brick only. A wedge weld has to
-be built by hand.
+五面体变体：`RBE3-PENTA-RBE3` 在**尝试过的每个宽度（2 / 4 / 6 mm）下都产出零个
+单元**，因此本版本只提供六面体砖。楔形焊缝必须手工构建。
 
-Expect a partial result, not a clean sweep: on the reference model 118 of 133
-seams built as solids and the remaining 15 fell back to RBE2 in the same call
-(174 RBE2 in the deck). Report the split per seam, and never call the model
-"solid welds" without it.
+预期是部分结果，而不是全部成功：在参考模型上 133 条缝中有 118 条以实体建成，
+其余 15 条在同一次调用中回退为 RBE2（deck 中有 174 个 RBE2）。要按缝报告分布，
+没有这份分布就绝不要把模型称为
+"实体焊缝"。
 
-### 8. Optional: weld as quad shells — node-shared
+### 8. 可选：以四边形壳焊接——节点共享
 
 ```python
 PARAMS = {"fe_rep": "OVERLAP-SHELL",
@@ -355,262 +333,245 @@ exec(open(r"<skill>/scripts/shell_rep.py", encoding="utf-8").read(), globals())
 RESULT
 ```
 
-`OVERLAP-SHELL` builds the weld out of **CQUAD4 sitting on the existing plate
-nodes**, so the joint is bridged by a shared mesh instead of spiders. This is the
-representation to use when the weld has to look and behave like a welded joint in a
-crash or durability deck, without the extra DOF of RBE3 or the thickness parameter
-of a brick.
+`OVERLAP-SHELL` 用**坐落在现有板节点上的 CQUAD4** 构建焊缝，因此接头由共享
+网格而非蛛网桥接。当焊缝在碰撞或耐久 deck 中需要看起来、表现得都像一个焊接
+接头，又不想引入 RBE3 的额外自由度或砖体的厚度参数时，用这种表示。
 
-Measured on the reference model (W = 4 mm, 5 mm plate mesh):
+在参考模型上实测（W = 4 mm，5 mm 板网格）：
 
-| metric | value |
+| 指标 | 数值 |
 |---|---|
-| realised | **108 / 133** |
-| new shells | 4 079 (6 removed by the local re-mesh) |
-| quads spanning two different parts | 3 339 of 4 415 new quads |
-| quad short edge | p50 4.74 mm (≈ W) |
-| quad long edge | p50 5.51 mm (follows the plate mesh, not `StepLength`) |
-| RBE2 / RBE3 created | **0 / 0** |
+| 实现数 | **108 / 133** |
+| 新增壳 | 4 079（局部重划移除 6 个） |
+| 跨越两个不同零件的四边形 | 4 415 个新四边形中的 3 339 个 |
+| 四边形短边 | p50 4.74 mm（≈ W） |
+| 四边形长边 | p50 5.51 mm（跟随板网格，而不是 `StepLength`） |
+| 创建的 RBE2 / RBE3 | **0 / 0** |
 
-**The pattern must match the joint, and tolerance is not the lever.** On the 22
-seams `OVERLAP-SHELL` refused, every one already named **two parts**, so the
-connection manager could see the partner plate — the pattern simply declined the
-joint. Measured joint geometry across those 22: 11 near-coplanar (0–2°), 6
-sandwich (175–180°), 5 near-perpendicular (67–112°).
+**模式必须匹配接头，容差不是杠杆。** 在被 `OVERLAP-SHELL` 拒绝的 22
+条缝中，每一条都已经指名了**两个零件**，所以连接管理器能看到配对板件——只是
+模式拒绝了这个接头。这 22 条的实测接头几何：11 条近共面（0–2°），6 条夹层
+（175–180°），5 条近垂直（67–112°）。
 
-Widening the search does not help; it makes things worse, because more candidates
-have to satisfy a stricter condition:
+加宽搜索没有帮助，反而更糟，因为会有更多候选必须满足更严格的条件：
 
-| setting | seams realised (of 22) |
+| 设置 | 实现的缝数（共 22） |
 |---|---|
-| default | **1** |
+| 默认 | **1** |
 | `SearchDist` 5 / 10 / 20 mm | 0 / 0 / 0 |
 | `Parameters_Gap` 0.5 / 1 / 2 / 3 / 5 mm | 0 / 0 / 0 |
 
-So stop tuning tolerance the moment a pattern refuses — change the representation
-instead. `fallback_rep` (default `"RBE3-SHELL-RBE3"`) runs a second pass over
-whatever the first pass left without FE. That pattern has no root-geometry
-requirement and realises **22 of 22** here, giving full coverage:
+所以模式一旦拒绝就立刻停止调容差——改用别的表示。`fallback_rep`
+（默认 `"RBE3-SHELL-RBE3"`）会对第一遍留下的所有无 FE 项跑第二遍。
+该模式没有根部几何要求，在这里实现 **22 / 22**，从而给出完整覆盖：
 
-| pass | representation | connections |
+| 轮次 | 表示 | 连接数 |
 |---|---|---|
-| 1 | `OVERLAP-SHELL`, one row, node-shared | 111 |
-| 2 | `RBE3-SHELL-RBE3`, spider-tied strip | 22 |
-| left without FE | — | **0** |
+| 1 | `OVERLAP-SHELL`，单行，节点共享 | 111 |
+| 2 | `RBE3-SHELL-RBE3`，蛛网约束的条带 | 22 |
+| 留下无 FE | — | **0** |
 
-The two kinds are not equivalent — pass 1 shares nodes with the plates, pass 2 ties
-the strip with RBE3 — so report which connections came from which pass.
+两类并不等价——第 1 遍与板件共享节点，第 2 遍用 RBE3 约束条带——所以要报告
+哪些连接来自哪一遍。
 
-The rest of the family (`T-JOINT-SHELL`, `EDGEWELD-SHELL`, `LASERWELD-SHELL`,
-`CRIMPWELD-SHELL`, `Y-JOINT-SHELL`) builds only a toe strip — about **90 shells
-for the whole model**, not a weld bridge. `RBE3-SHELL-RBE3` on its own does realise
-all 133 but its 2 090 quads are **floating**: not one shares a node with the
-plates, they are tied by 3 107 RBE3. Use it as the fallback, not as the default.
+该家族的其余模式（`T-JOINT-SHELL`、`EDGEWELD-SHELL`、`LASERWELD-SHELL`、
+`CRIMPWELD-SHELL`、`Y-JOINT-SHELL`）只构建焊趾条带——整个模型约 **90 个壳**，
+不是焊缝桥接。`RBE3-SHELL-RBE3` 单独使用时确实能实现全部 133 条，但它的
+2 090 个四边形是**悬空的**：没有一个与板件共享节点，它们靠 3 107 个 RBE3
+约束。把它用作回退，而不是默认。
 
-Two side effects are counted by the script, never left to be discovered later:
+两个副作用由脚本计数，绝不留给人事后发现：
 
-| side effect | reference model |
+| 副作用 | 参考模型 |
 |---|---|
-| local re-mesh around the seam | 4 079 shells added, 6 removed |
-| plate shells re-assigned to per-weld properties | **1 971** — thickness kept, material id changed |
+| 焊缝周围的局部重划 | 新增 4 079 个壳，移除 6 个 |
+| 板壳被重新分配给按焊缝的属性 | **1 971**——厚度保留，材料 id 改变 |
 
-Single-row run, measured with `ansa_diff`: shells +2 560, RBE2 2 252 -> 86,
-RBE3 0 -> 300, properties 22 -> 50, **re-propertied 0** after the restore —
-i.e. the restore is visible in the diff, not just claimed.
+单行运行，用 `ansa_diff` 实测：壳 +2 560，RBE2 2 252 -> 86，
+RBE3 0 -> 300，属性 22 -> 50，恢复后**被重新赋属性的为 0**——
+也就是说恢复在 diff 中可见，不只是声称。
 
-**The export drops the weld materials.** The model resolves all 50 properties to a
-material, but `OutputNastran` writes only the original 22 `MAT1` cards, leaving
-7 properties with a dangling MID. `patch_materials()` appends them; the deck then
-closes at 28 `MAT1` for 28 distinct MIDs. This is the same failure the solid
-representation has, and it is silent in both.
+**导出会丢弃焊缝材料。** 模型能把全部 50 个属性解析到材料，但
+`OutputNastran` 只写出原有的 22 张 `MAT1` 卡片，留下 7 个属性带着悬空的
+MID。`patch_materials()` 把它们追加进去；随后 deck 以 28 张 `MAT1` 对应
+28 个不同 MID 闭环。这与实体表示具有相同的故障，而且两者都是静默的。
 
-Report both. A weld pass that quietly re-properties 3 % of the plate is a modelling
-change, not a display detail.
+两者都要报告。一次悄悄改掉 3 % 板件属性的焊缝流程是建模变更，不是显示细节。
 
-#### One row or two?
+#### 单行还是双行？
 
-`SeamLine_OVERLAP-SHELL_RootShells` ships as **`"Double Row"`**, which builds two
-quad rows meeting at a ridge — one row per plate, correct for a lap joint but easy
-to read as "duplicated connection elements". **This skill defaults to
-`"Single Row"`**: one web from the plate edge to the other plate, roughly half the
-elements. Pass `root_shells="Double Row"` to get the shipped behaviour back.
+`SeamLine_OVERLAP-SHELL_RootShells` 出厂默认是 **`"Double Row"`**，它构建两排
+四边形在一条脊线上相接——每块板一排，对搭接接头是正确的，但容易被读成
+"重复的连接单元"。**本技能默认使用 `"Single Row"`**：一条从板边缘连到另一块板
+的腹板，单元数大约减半。传入 `root_shells="Double Row"` 可恢复出厂行为。
 
-| `RootShells` | realised | shells added | re-propertied | bridging quads |
+| `RootShells` | 实现数 | 新增壳 | 重新赋属性 | 桥接四边形 |
 |---|---|---|---|---|
-| `"Single Row"` (skill default) | 111 | **2 389** | 1 038 | 1 875 |
-| `"Double Row"` (ANSA default) | 108 | 4 073 | 1 971 | 3 339 |
+| `"Single Row"`（技能默认） | 111 | **2 389** | 1 038 | 1 875 |
+| `"Double Row"`（ANSA 默认） | 108 | 4 073 | 1 971 | 3 339 |
 
-Set it explicitly with
-`connections.SetDefault(("SeamLine_OVERLAP-SHELL_RootShells", "Single Row"))`, or
-leave `root_shells` alone and the script does it.
+用
+`connections.SetDefault(("SeamLine_OVERLAP-SHELL_RootShells", "Single Row"))`
+显式设置它，或者干脆不动 `root_shells`，由脚本完成。
 
-#### Putting the properties back
+#### 把属性放回去
 
-**Nothing restores them on its own.** `EraseConnectionFeRep` removes the FE entities
-the pattern owns and leaves the re-propertied plate shells carrying the weld
-property — so a pass that is later "undone" still leaves the model changed.
+**没有任何东西会自动恢复它们。** `EraseConnectionFeRep`
+只移除模式拥有的 FE 实体，把被重新赋属性的板壳留在焊缝属性上——所以一次后来
+被"撤销"的流程仍然改变了模型。
 
-`restore_properties=True` writes the original PID back on every shell the pattern
-reassigned, from the snapshot taken before realising. Verified: 1 038 changed,
-1 038 restored, 0 left changed, and the exported deck shows zero pre-existing
-elements with a different property.
+`restore_properties=True` 依据实现前取的快照，把原始 PID 写回模式重新分配过的
+每个壳。已验证：改动 1 038 个，恢复 1 038 个，残留改动 0 个，且导出的 deck 中
+没有任何原有单元带有不同的属性。
 
-## Parameters
+## 参数
 
-| key | default | meaning |
+| 键 | 默认值 | 含义 |
 |---|---|---|
-| `folder` / `out_json` | — | bead folder, centerline JSON output |
-| `n_pts` | 15 | stations sampled along each bead axis |
-| `nas_dir` | — | one `.nas` per meshed part |
-| `steps` | `[(3,2),(5,2),(6,1),(10,1)]` | `(search_distance, find_exactly)` sweep |
-| `fe_type` | — (required by `seam_build`) | the only value this release honours: `"RBE2"` (see traps). Omit it and the connections are created with **no FE at all** and the call still returns success |
-| `chunk` / `samples` | 20.0 / 40 | fallback piece length, curve sampling |
-| `delete_unused` | True | drop connections with fewer than two parts |
-| `diameter` | 4.0 | rod diameter for the CBAR post-pass |
-| `fe_rep` | `"RBE3-HEXA-RBE3"` | solid-weld representation; `"RBE2"` / `"RBE3"` also valid |
-| `width` | 4.0 | weld width `W` — **must be non-zero** for any solid rep |
-| `height` | None | weld thickness in mm; None leaves the pattern following the plate gap |
-| `step_length` | None | weld position spacing in mm |
-| `num_layers` | None | elements through the thickness |
-| `fe_rep` (quad) | `"OVERLAP-SHELL"` | quad-weld pattern; must match the joint type |
-| `root_shells` (quad) | `"Single Row"` | one web per seam; `"Double Row"` restores the ANSA default |
-| `fallback_rep` (quad) | `"RBE3-SHELL-RBE3"` | second pass for seams the joint pattern refuses; `""` disables |
-| `restore_properties` (quad) | False | put the original PID back on re-propertied plate shells |
-| `conn_map` | next to `out_json` | connection sidecar path; `False` skips it. **Unverified for `SeamLine_Type`**: the capture uses the same rule as the spot and adhesive skills (a realised connection owns a container part whose id equals the connection id), which has not been run against a seam case. `seam_build` prints `!!` and reports `conn_map.with_fe == 0` when the rule does not hold, so a broken capture is loud, not silent |
-| `export_nas` / `save_ansa` | — | post-pass output paths |
+| `folder` / `out_json` | — | 焊道文件夹、中心线 JSON 输出 |
+| `n_pts` | 15 | 沿每条焊道轴线采样的站位数 |
+| `nas_dir` | — | 每个已网格化零件一个 `.nas` |
+| `steps` | `[(3,2),(5,2),(6,1),(10,1)]` | `(search_distance, find_exactly)` 扫描 |
+| `fe_type` | —（`seam_build` 必需） | 本版本唯一认可的值：`"RBE2"`（见陷阱）。省略它会创建**完全没有任何 FE**的连接，而调用仍然返回成功 |
+| `chunk` / `samples` | 20.0 / 40 | 回退小段长度、曲线采样 |
+| `delete_unused` | True | 丢弃少于两个零件的连接 |
+| `diameter` | 4.0 | CBAR 后处理用的杆直径 |
+| `fe_rep` | `"RBE3-HEXA-RBE3"` | 实体焊缝表示；`"RBE2"` / `"RBE3"` 也有效 |
+| `width` | 4.0 | 焊缝宽度 `W`——任何实体表示都**必须非零** |
+| `height` | None | 焊缝厚度，单位 mm；None 让模式跟随板间隙 |
+| `step_length` | None | 焊缝位置间距，单位 mm |
+| `num_layers` | None | 厚度方向的单元数 |
+| `fe_rep`（四边形） | `"OVERLAP-SHELL"` | 四边形焊缝模式；必须匹配接头类型 |
+| `root_shells`（四边形） | `"Single Row"` | 每条缝一条腹板；`"Double Row"` 恢复 ANSA 默认 |
+| `fallback_rep`（四边形） | `"RBE3-SHELL-RBE3"` | 对强化接头模式拒绝的缝跑第二遍；`""` 禁用 |
+| `restore_properties`（四边形） | False | 在被重新赋属性的板壳上写回原始 PID |
+| `conn_map` | `out_json` 旁边 | 连接旁路文件路径；`False` 跳过。**对 `SeamLine_Type` 未验证**：捕获规则与焊点和胶粘技能相同（已实现的连接拥有一个容器零件，其 id 等于连接 id），该规则尚未针对焊缝案例运行过。当规则不成立时 `seam_build` 会打印 `!!` 并报告 `conn_map.with_fe == 0`，所以捕获失效是响亮的，不是静默的 |
+| `export_nas` / `save_ansa` | — | 后处理输出路径 |
 
-## Rules that make or break the weld
+## 决定焊缝成败的规则
 
-1. **Sample the centerline densely.** 75 of 145 reference beads bulge off their
-   chord, the worst by **76.6 mm on a 224 mm bead**. A 3-point spline cuts that
-   corner and the weld then follows the wrong path; 15 stations track it.
-2. **`EvaluateCurvePoint` takes a normalised arc length, 0..1**, not millimetres.
-   Feeding millimetres silently clamps every sample into the first millimetre.
-3. **Connectivity must start empty.** `CreateConnectionLine(type, curves, id, [])`
-   then `AutoSetConnectivityInConnections` — `EntsToConnectivityString` returns
-   `"-1"` for a part with no module id, and a `-1` connectivity welds nothing.
-4. **`find_exactly` must match the physics.** 2 for a two-plate seam, 1 for a hem
-   inside one stamping. Demanding 2 from a self-weld can never succeed.
-5. **Realise once, at the end.** `RealizeConnections` on a connection that
-   already owns a FE representation adds a second one.
-6. **A weld position needs its own node.** Do not use a plate node as `GN`: the
-   position sits between the plates by construction, and reusing a plate node
-   makes the joint eccentric.
+1. **中心线要密集采样。** 145 条参考焊道中有 75 条偏离弦线，最严重的在
+   224 mm 长的焊道上偏离 **76.6 mm**。3 点的样条会切掉那个弯，焊缝随后就沿
+   错误路径走；15 个站位能跟上它。
+2. **`EvaluateCurvePoint` 取归一化弧长，0..1**，不是毫米。
+   喂毫米进去会静默地把所有采样夹到第一个毫米内。
+3. **连通性必须从空开始。** 先 `CreateConnectionLine(type, curves, id, [])`
+   再 `AutoSetConnectivityInConnections`——对于没有模块 id 的零件，
+   `EntsToConnectivityString` 返回 `"-1"`，而 `-1` 的连通性什么也焊不上。
+4. **`find_exactly` 必须与物理相符。** 两板焊缝用 2，同一个冲压件内的包边用
+   1。对自焊要求 2 永远不可能成功。
+5. **只在末尾实现一次。** 对已经拥有 FE 表示的连接调用 `RealizeConnections`
+   会再添加一个表示。
+6. **每个焊缝位置需要自己的节点。** 不要把板节点用作 `GN`：按构造该位置位于
+   两块板之间，复用板节点会让接头偏心。
 
-## Traps that cost hours (all verified on 24.1.2)
+## 耗费数小时的陷阱（均在 24.1.2 上验证）
 
-| trap | fact |
+| 陷阱 | 事实 |
 |---|---|
-| `RealizeConnections` does not validate the FE name | an unknown string returns the same success count and the same RBE2 output — `RBAR`, `CWELD` and `ZZZ_NONSENSE` all "work" as RBE2. A **known** pattern that cannot be built returns **0** instead. So 0 means "recognised but failed", never "unknown name". |
-| `W` defaults to 0 on a SeamLine | with a zero width every solid pattern silently builds nothing (`realized = 0`). Read `W` and set it to the bead diameter before blaming the FE name. |
-| the weld material is created but not exported | the model holds `MAT1 n`, the deck does not: `PSOLID` ends up pointing at a material that is not in the file. Patch after export. |
-| `RBE3-PENTA-RBE3` | returns 0 at every width — the penta/wedge variant is not available for seams in this release, only the hexa brick. |
-| `connections.SetDefault` is session-global | the value survives `session.New()` and every later realisation. A run that "leaves it alone" inherits whatever the previous run set — clear a key with `""` to restore the pattern's own rule. This is what makes two apparently identical runs produce different brick counts. |
-| the pattern settings are not in the API docs | they live in `config/<Profile>.defaults`, hundreds of commented keys per pattern. Grep that file before concluding a dimension is not settable. |
-| `EraseConnectionFeRep` does not undo the re-mesh | shells the pattern rebuilt stay in the model, so **a sweep over several patterns in one session accumulates** — `LASERWELD-SHELL` showed "+818 shells" in a sweep and "+90" in a clean session. One pattern per fresh session, or the numbers lie. |
-| quad patterns only build for their own joint | `OVERLAP-SHELL` leaves 25 of 133 seams with no FE at all; it does not fall back. Report the ids instead of assuming a defect. |
-| nothing undoes the re-propertying | `EraseConnectionFeRep` clears the FE entities, not the plate shells that were reassigned to the weld property. Snapshot element→PID first if the original assignment has to be recoverable. |
-| `RootShells` defaults to `"Double Row"` | a lap-joint weld then shows two quad rows meeting at a ridge. It is not a duplicate — it is the pattern's default; `"Single Row"` gives the single web. |
-| a refused seam is not a tolerance problem | all 22 refused seams already named two parts. `SearchDist` 5/10/20 mm gave 0 and `Parameters_Gap` 0.5–5 mm gave 0, against 1 at the default. Enlarging a search radius never converts a wrong joint type into a right one. |
-| `search_distance` is not monotonic in usefulness | one number for the whole model; too small misses the far plate, too large makes `find_exactly=2` unsatisfiable. Sweep in pairs and carry the failures forward. |
-| `GetAllConnectionSettings(conn)` returns `None` | documented as "no parameters" for `SeamLine_Type`; there is no way to enumerate the legal FE values at runtime. |
-| connectivity is not readable from the entity | `get_entity_values(deck, ["Connectivity"])`, `"CNCTN"`, `"Parts"`, `"PID"` all answer `{}`. Read it back with `OutputConnections(conns, "XML", path)` and parse that. |
-| XML tag depends on the connection type | `connection_1d` for lines, `connection_0d` for points. A parser that only knows `_1d` reports every spot as unattached. |
-| `get_entity_values(deck, None)` | raises `invalid parameters`; the card labels must be listed. And `G1..G4` come back as **Entity handles with negative ids**, not ints. |
-| `SetWeldPosition` needs GUI for the manual method | `"Automatic"` works headless; `"Manual"` returns an empty failure list and does nothing. |
-| deleting before the fallback succeeds | the curve goes with the connection. Build the pieces first, delete second. |
-| shell count grows after realising | inserting a weld node splits a shell: 63 188 → 63 338 on the reference model. Not a defect. |
-| `base.BestView` takes one Entity | a list raises `argument 1 must be ansa.base.Entity`; use `base.ZoomAll()` for the whole model. |
-| `CollectEntities(deck, None, "PBARL")` | **0**. A rod property is stored as `PBARL_ROD`; querying `PBARL` or `PBAR` reports no property while the card exists. |
-| `PBARL` loses `DIM1` on **export** | the entity answers `DIM1 = 4.0`, the deck still writes `PBARL 5001 1 MSCBML0 ROD` with no diameter, and nothing warns. Patch columns 41-48 after `OutputNastran` — `patch_pbarl_dims()` in `rbe2_to_bar.py`. |
-| CBAR / PBARL cannot be created by API | `CreateEntity` returns `None` for both; write a small `.nas` and `InputNastran` it, then set `DIM1` on the imported entity. |
-| reading an RBE2's nodes | `"GM NSET"` returns `{}`; use `base.CollectEntities(deck, rbe2, "GRID")`, which answers exactly `[GN, GM]` for a two-node link. |
-| per-file numbering in the `.nas` decks | node **and** property ids restart at 1 in every part file, so offline analysis must key on `(file, id)`, or 22 parts collapse into one and every seam looks single-part. |
+| `RealizeConnections` 不校验 FE 名称 | 未知字符串返回相同的成功计数和相同的 RBE2 输出——`RBAR`、`CWELD` 和 `ZZZ_NONSENSE` 都作为 RBE2 "正常工作"。而**已知**但无法构建的模式反而返回 **0**。所以 0 意味着"已识别但失败"，绝不是"未知名称"。 |
+| SeamLine 上的 `W` 默认为 0 | 宽度为零时每个实体模式都静默地什么也不建（`realized = 0`）。在归咎于 FE 名称之前，先读出 `W` 并把它设为焊道直径。 |
+| 焊缝材料被创建但不被导出 | 模型里有 `MAT1 n`，deck 里没有：`PSOLID` 最终指向文件中不存在的材料。导出后打补丁。 |
+| `RBE3-PENTA-RBE3` | 在每个宽度下都返回 0——本版本中焊缝没有五面体/楔形变体，只有六面体砖体。 |
+| `connections.SetDefault` 是会话全局的 | 该值在 `session.New()` 之后以及之后每次实现中都保留。"不去动它"的运行会继承上一次运行所设的值——用 `""` 清空某个键可恢复模式自己的规则。正是这一点让两次看似相同的运行产出不同的砖数。 |
+| 模式设置不在 API 文档中 | 它们位于 `config/<Profile>.defaults`，每种模式有数百个带注释的键。在得出某个尺寸不可设置之前，先 grep 该文件。 |
+| `EraseConnectionFeRep` 不会撤销重划 | 模式重建的壳留在模型中，因此**在同一会话中扫描多个模式会累积**——`LASERWELD-SHELL` 在扫描中显示 "+818 shells"，在干净会话中显示 "+90"。每个新模式配一个全新会话，否则数字会说谎。 |
+| 四边形模式只为自己的接头构建 | `OVERLAP-SHELL` 让 133 条缝中有 25 条完全没有 FE；它不会回退。报告这些 id，而不要假定是缺陷。 |
+| 没有任何东西撤销重新赋属性 | `EraseConnectionFeRep` 清除 FE 实体，但不清除被重新分配给焊缝属性的板壳。如果需要原始分配可恢复，先快照 element→PID。 |
+| `RootShells` 默认为 `"Double Row"` | 于是搭接焊缝显示为两排四边形在一条脊线上相接。它不是重复——这是模式的默认值；`"Single Row"` 给出单腹板。 |
+| 被拒绝的缝不是容差问题 | 全部 22 条被拒绝的缝都已指名两个零件。`SearchDist` 5/10/20 mm 给出 0，`Parameters_Gap` 0.5–5 mm 给出 0，而默认是 1。加大搜索半径永远不会把错误的接头类型变成正确的。 |
+| `search_distance` 的有用性不是单调的 | 整个模型只有一个数；太小会漏掉较远的板件，太大会让 `find_exactly=2` 无法满足。成对扫描，并把失败项带下去。 |
+| `GetAllConnectionSettings(conn)` 返回 `None` | 对 `SeamLine_Type` 文档说明为"无参数"；运行时无法枚举合法的 FE 取值。 |
+| 无法从实体读取连通性 | `get_entity_values(deck, ["Connectivity"])`、`"CNCTN"`、`"Parts"`、`"PID"` 全都回答 `{}`。用 `OutputConnections(conns, "XML", path)` 回读并解析它。 |
+| XML 标签取决于连接类型 | 线用 `connection_1d`，点用 `connection_0d`。只认识 `_1d` 的解析器会把每个焊点都报告为未挂接。 |
+| `get_entity_values(deck, None)` | 抛出 `invalid parameters`；必须列出卡片标签。而且 `G1..G4` 返回的是**带负 id 的 Entity 句柄**，不是 int。 |
+| `SetWeldPosition` 的手动方法需要 GUI | `"Automatic"` 可以无界面工作；`"Manual"` 返回空的失败列表且什么也不做。 |
+| 在回退成功之前就删除 | 曲线会随连接一起消失。先构建小段，再删除。 |
+| 实现后壳数增加 | 插入焊缝节点会拆分一个壳：参考模型上 63 188 → 63 338。不是缺陷。 |
+| `base.BestView` 只接受一个 Entity | 传列表会抛出 `argument 1 must be ansa.base.Entity`；整个模型用 `base.ZoomAll()`。 |
+| `CollectEntities(deck, None, "PBARL")` | **0**。杆属性存储为 `PBARL_ROD`；卡片存在时查询 `PBARL` 或 `PBAR` 都报告没有属性。 |
+| `PBARL` 在**导出**时丢失 `DIM1` | 实体回答 `DIM1 = 4.0`，deck 却仍写出不带直径的 `PBARL 5001 1 MSCBML0 ROD`，且没有任何警告。在 `OutputNastran` 之后补第 41-48 列——即 `rbe2_to_bar.py` 中的 `patch_pbarl_dims()`。 |
+| CBAR / PBARL 无法通过 API 创建 | `CreateEntity` 对两者都返回 `None`；写一个小的 `.nas` 再 `InputNastran` 它，然后在导入的实体上设置 `DIM1`。 |
+| 读取 RBE2 的节点 | `"GM NSET"` 返回 `{}`；用 `base.CollectEntities(deck, rbe2, "GRID")`，对两节点连接它恰好返回 `[GN, GM]`。 |
+| `.nas` deck 按文件编号 | 每个零件文件里，节点**和**属性 id 都从 1 重新开始，因此离线分析必须以 `(file, id)` 为键，否则 22 个零件会坍缩成一个，每条缝看起来都只有单个零件。 |
 
-## Failure taxonomy
+## 失败分类
 
-Every spontaneous failure on the reference model belonged to one of four kinds —
-classify before inventing a fix:
+参考模型上每个自发失败都属于四类之一——先分类，再发明修复方法：
 
-| symptom | count | what it is | what to do |
+| 症状 | 数量 | 是什么 | 怎么办 |
 |---|---|---|---|
-| chord = 0 | 4 | the "bead" is a nugget, not a seam | build `SpotweldPoint_Type` instead |
-| two centerlines for one bead | 4 | `CreateCurvesAtTubesCenterLine` returned two candidates | dedupe by midpoint distance, keep the longer |
-| strong curvature | 5 | 66-118 mm bead, 23-40 mm bulge | chunk into 20 mm pieces |
-| local projection failure | 9 | the line cannot be projected onto both plates | chunk, then report what is left |
+| chord = 0 | 4 | 这个"焊道"是焊核，不是焊缝 | 改用 `SpotweldPoint_Type` 构建 |
+| 一条焊道两条中心线 | 4 | `CreateCurvesAtTubesCenterLine` 返回了两个候选 | 按中点距离去重，保留较长的 |
+| 强曲率 | 5 | 66-118 mm 焊道，23-40 mm 拱起 | 切成 20 mm 小段 |
+| 局部投影失败 | 9 | 该线无法投影到两块板上 | 切段，然后报告剩下的 |
 
-Chunking recovered 13 of 97 pieces; the rest are seams whose second plate is not
-in the model. Say so rather than widening the radius again.
+切段在 97 个小段中救回 13 个；其余是第二块板不在模型里的缝。要如实说明，
+而不是再次加大半径。
 
-## Verification
+## 验证
 
-All of these must hold, read from the model and the exported deck:
+以下各项都必须成立，且从模型和导出的 deck 中读取：
 
-Before the weld pass call `ansa_snapshot("pre_weld")`; afterwards `ansa_diff("pre_weld")`
-shows exactly what moved (elements added, and any plate shell re-assigned to a weld
-property), and `ansa_verify("counts,native")` answers the structural gates in one
-call in about two seconds. The table below is what those numbers must say.
+在焊缝流程之前调用 `ansa_snapshot("pre_weld")`；之后 `ansa_diff("pre_weld")`
+会显示究竟改动了什么（新增的单元，以及任何被重新分配给焊缝属性的板壳），
+而 `ansa_verify("counts,native")` 用一次调用约两秒就能回答结构门禁。
+下面的表格就是这些数字必须说明的内容。
 
-`native` also runs **ANSA's own connection check**, which is the fastest way to
-learn why a seam was refused or is suspect — it returns a message and an error code
-per connection instead of a bare count: `E3881` bad total thickness, `E3877` bad
-distance between the outer parts, `E3880` bad flange angle, `E3875` projection
-failed. On the reference model it flagged 154 issues across the 133 seams, none of
-which the hand-written structural checks could see.
+`native` 还会运行 **ANSA 自带的连接检查**，这是了解某条缝为何被拒绝或可疑的
+最快方式——它按连接返回一条消息和一个错误码，而不只是一个计数：
+`E3881` 总厚度不良，`E3877` 外部零件间距不良，`E3880` 翻边角度不良，`E3875`
+投影失败。在参考模型上，它对 133 条缝标记了 154 个问题，而手写的结构检查
+一个都看不到。
 
-That group is **reference, not acceptance**: ANSA's thresholds are stricter than a
-typical project's, and a seam can be flagged (bad total thickness, bad flange angle)
-while still being the right engineering choice. Quote the codes when they explain a
-problem; do not reject a weld because the check says `error`.
+该分组是**参考性的，不是验收门禁**：ANSA 的阈值比一般项目更严格，某条缝可能
+被标记（总厚度不良、翻边角度不良）却仍是正确的工程选择。当这些代码能解释问题时
+引用它们；不要因为检查说 `error` 就否定一个焊缝。
 
-| gate | expectation |
+| 门禁 | 期望 |
 |---|---|
-| connections kept | every one names ≥ 2 parts (read from the XML, not the entity) |
-| FE coverage | `GetFirstFeRep` returns something for every kept connection |
-| RBE2 count | non-zero, and every RBE2 has `No.of.Nodes ≥ 2` |
-| floating grids | **0**, counting grids used by shells, bars and RBE2 `GN` |
-| deck | `.nas` carries the `RBE2` cards, plus `PSHELL` and `MAT1` per part |
-| element delta | shell count grew only by the weld-node splits |
-| bar variant | every CBAR has two nodes, `PBARL_ROD` exists, and the exported `PBARL` line carries `DIM1` in columns 41-48 |
-| solid variant | `CHEXA` cards present, every `PSOLID` MID has a `MAT1` in the deck, and the RBE2 left in the deck is attributed to named fallback seams |
-| quad variant | `CQUAD4` count grew, `RBE2`/`RBE3` are zero (a node-shared weld needs neither), the failed connection ids are listed, and the re-propertied shell count is reported |
+| 保留的连接 | 每个都指名 ≥ 2 个零件（从 XML 读取，而非实体） |
+| FE 覆盖 | 每个保留连接 `GetFirstFeRep` 都返回东西 |
+| RBE2 数量 | 非零，且每个 RBE2 都有 `No.of.Nodes ≥ 2` |
+| 悬空 GRID | **0**，统计被壳、杆以及 RBE2 `GN` 使用的 GRID |
+| deck | `.nas` 携带 `RBE2` 卡片，另有每个零件的 `PSHELL` 和 `MAT1` |
+| 单元增量 | 壳数增长仅来自焊缝节点拆分 |
+| 杆变体 | 每个 CBAR 有两个节点，`PBARL_ROD` 存在，且导出的 `PBARL` 行在第 41-48 列携带 `DIM1` |
+| 实体变体 | 存在 `CHEXA` 卡片，每个 `PSOLID` 的 MID 在 deck 中都有 `MAT1`，且 deck 中残留的 RBE2 都归因到点名的回退缝 |
+| 四边形变体 | `CQUAD4` 数量增加，`RBE2`/`RBE3` 为零（节点共享焊缝两者都不需要），列出失败的连接 id，并报告被重新赋属性的壳数 |
 
-Reference numbers on a 22-part, 63 188-shell subframe: 145 centerlines, 120 full
-seams + 13 chunk pieces, 133 connections all two-part, 2 252 RBE2, 0 free grids,
-63 338 shells after realisation.
+一个 22 零件、63 188 壳的副车架上的参考数字：145 条中心线，120 条完整缝 +
+13 个小段，133 个连接全部为双零件，2 252 个 RBE2，0 个自由 GRID，
+实现后 63 338 个壳。
 
-## Reporting
+## 汇报
 
-State per seam group: how many were welded as one line, how many needed chunking,
-and how many remain unbuildable with the reason. Keep three claims apart: the
-connection exists, the weld produced elements, the joint is engineering-valid
-(nothing here asserts the third — an RBE2 seam is a rigid clamp, not a weld, and
-must not be used for weld strength or fatigue).
+按缝组说明：多少条以一条线焊成，多少条需要切段，
+多少条仍然无法构建及其原因。把三个断言区分开：连接存在、焊缝产生了单元、
+接头在工程上有效（本文没有任何内容断言第三点——RBE2 焊缝是刚性夹持，不是焊缝，
+绝不可用于焊缝强度或疲劳）。
 
-Never report success from the return value of `RealizeConnections` alone: it
-counts connections, not elements, and it accepts nonsense parameters.
+绝不只是根据 `RealizeConnections` 的返回值就报告成功：它数的是连接，
+不是单元，而且它接受无意义的参数。
 
-## Bundled resources
+## 随附资源
 
-Every script under `scripts/` except `seam_audit.py` runs inside ANSA, and **all of
-them refuse to run without `PARAMS`** — see *Passing parameters* for the required
-keys and for the `_SEAM_AUTORUN` switch. `seam_audit.py` is the one offline tool;
-it takes CLI flags, not `PARAMS`.
+除 `seam_audit.py` 外，`scripts/` 下的每个脚本都在 ANSA 内运行，且**它们全部在
+没有 `PARAMS` 时拒绝运行**——必需键与 `_SEAM_AUTORUN` 开关见*传参*一节。
+`seam_audit.py` 是唯一的离线工具；它接收 CLI 标志，而不是 `PARAMS`。
 
-- `scripts/seam_audit.py` — offline: distance to nearest node and distinct parts
-  per bead. Run before touching ANSA.
-- `scripts/seam_extract.py` — bead STEP → centerline points, diameter, chord and
-  bulge, one database per bead.
-- `scripts/seam_build.py` — assemble, create lines, sweep the radius, place weld
-  positions, realise once.
-- `scripts/seam_chunks.py` — cut refused seams into pieces and retry.
-- `scripts/seam_final.py` — delete unused connections, acceptance numbers, deck.
-- `scripts/rbe2_to_bar.py` — post-pass: every two-node RBE2 becomes one CBAR of
-  `PBARL ROD`; patches the diameter back into the exported card.
-- `scripts/solid_rep.py` — solid weld: `RBE3-HEXA-RBE3` with `W` set, plus the
-  missing `MAT1` appended to the exported deck.
-- `scripts/shell_rep.py` — node-shared quad weld: `OVERLAP-SHELL`, with the re-mesh
-  and re-property side effects counted and the failed seams listed.
-- `references/api-verified.md` — exact signatures and the negative results behind
-  every trap above.
-- `references/failure-taxonomy.md` — the measurements from the 143-bead model.
+- `scripts/seam_audit.py` — 离线：每条焊道到最近节点的距离与不同零件数。
+  在接触 ANSA 之前运行。
+- `scripts/seam_extract.py` — 焊道 STEP → 中心线点、直径、弦长与拱高，
+  每条焊道一个数据库。
+- `scripts/seam_build.py` — 装配、创建线、扫描半径、放置焊缝位置、实现一次。
+- `scripts/seam_chunks.py` — 把被拒绝的缝切成小段并重试。
+- `scripts/seam_final.py` — 删除未使用的连接、验收数字、deck。
+- `scripts/rbe2_to_bar.py` — 后处理：每个两节点 RBE2 变成一个 `PBARL ROD` 的
+  CBAR；把直径补回导出的卡片。
+- `scripts/solid_rep.py` — 实体焊缝：设置 `W` 的 `RBE3-HEXA-RBE3`，并把缺失的
+  `MAT1` 追加到导出的 deck。
+- `scripts/shell_rep.py` — 节点共享的四边形焊缝：`OVERLAP-SHELL`，统计重划与
+  重赋属性两个副作用并列出失败的缝。
+- `references/api-verified.md` — 上面每个陷阱背后的精确签名与负面结果。
+- `references/failure-taxonomy.md` — 来自 143 条焊道模型的测量数据。

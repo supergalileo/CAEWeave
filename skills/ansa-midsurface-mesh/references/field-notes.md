@@ -1,131 +1,120 @@
-# Field notes - measurements, war stories, and what not to repeat
+# 现场笔记 - 实测、实战故事，以及不要重犯的错
 
-Companion to `SKILL.md`. Everything here was measured; the rules derived from it
-live in `SKILL.md`, the raw numbers and the story of how each was found live here.
+本文是 `SKILL.md` 的配套材料。这里的一切都经过实测；由实测提炼的规则住在 `SKILL.md`，
+原始数字以及每个数字是如何被发现的经过住在这里。
 
-## Casting leaves the surface in pieces - two separate causes
+## Casting 把曲面留成碎片 - 两个相互独立的原因
 
-Found on the delivered 540-part folder: 7 of 24 Casting results were fragmented
-(one crash box had **12 disjoint patches**). Two causes, both measurable:
+在交付的 540 零件文件夹上发现：24 个 Casting 结果中有 7 个是碎片化的
+（一个吸能盒有 **12 块互不相连的面片**）。两个原因，都可量化：
 
-**1. `thickness_tolerance` too tight silently drops walls.** The rate that
-`MiddleGeometry` returns (`faces_success_rate`) is the tell:
+**1. `thickness_tolerance` 过紧会静默丢掉壁面。** `MiddleGeometry` 返回的比率
+（`faces_success_rate`）就是线索：
 
-| part | tol 1.0 | tol 2.0 |
+| 零件 | tol 1.0 | tol 2.0 |
 |---|---|---|
-| O### crash box | **16.6%** of faces, 2 075 shells, 12 patches | 99.9%, 8 218 shells, 9 patches |
-| B#### sill insert | 100%, 28 068, 6 | 97.7%, 28 822, 5 |
-| O### crash box | 7 patches | **13.2%** - still not enough, needs 5.0+ |
+| O### 吸能盒 | 面的 **16.6%**，2 075 个壳，12 块面片 | 99.9%，8 218 个壳，9 块碎片 |
+| B#### 门槛嵌入件 | 100%，28 068，6 | 97.7%，28 822，5 |
+| O### 吸能盒 | 7 块面片 | **13.2%** - 还是不够，需要 5.0+ |
 
-The part still came out `rescued` because nothing gated on the rate. Fixed:
-default is now 2.0 and anything under `min_face_rate` (90%) ends as
-`casting_partial` instead of being silently shipped.
+该零件仍然以 `rescued` 输出，因为没有任何环节对这条比率设门禁。已修复：
+默认值现在是 2.0，任何低于 `min_face_rate`（90%）的结果都会以
+`casting_partial` 收尾，而不是被静默交付。
 
-**2. `MiddleGeometry` does not connect the patches; `MidSurfAuto` does.**
-Same crash box: geometry+mesh gives 9 components, full Casting gives 3, at 4x the
-element count and 206 s vs 12 s. So the connection step lives inside MidSurfAuto,
-which is also the third mesher we do not want and can hang for 10+ minutes on a
-sill insert.
+**2. `MiddleGeometry` 不会把碎片连起来；`MidSurfAuto` 会。**
+同一个吸能盒：几何 + 网格给出 9 个连通分量，完整 Casting 给出 3 个，代价是 4 倍的
+单元数以及 206 s 对 12 s。所以连接这一步住在 MidSurfAuto 里面，而它也正是我们
+不想要的第三种网格器，并且在门槛嵌入件上可能挂起 10 分钟以上。
 
-Stitching APIs were tried and do not fit: `FacesFuseProximities` requires two
-*different* face lists, `JoinFaces` takes one argument and rejects mid-surface
-faces, `mesh.AutoPaste` returned 0 and changed nothing.
+缝合类 API 都试过，不合用：`FacesFuseProximities` 要求两个*不同*的面列表，
+`JoinFaces` 只接受一个参数并且会拒绝中面面片，`mesh.AutoPaste` 返回 0，什么也没改变。
 
-Practical split: use Casting at tol 2.0 and accept the remaining patches as
-separate walls joined by welds/RBE3 (normal automotive practice), or run `MidSurfAuto`
-on those specific parts as an explicit exception.
+实用取舍：用 tol 2.0 跑 Casting，把剩下的面片当作由焊点/RBE3 连接的独立壁面接受
+（汽车行业常规做法）；或者把这些特定零件作为显式例外去跑 `MidSurfAuto`。
 
-## Other mid-surface entry points in ANSA
+## ANSA 中的其他中面入口
 
-Beyond `Skin` and Casting, the API also exposes `base.SkinSingleTRB`,
-`base.MidSurfExtrusion` (extruded profiles), `base.FacesMiddleSingle` and
-`base.CurvesMiddle` (single face / single curve). QA helpers:
-`mesh.CheckMiddleSurface`, `mesh.CheckMiddleMesh`, `mesh.GetMiddleMeshQualityScore`.
+除了 `Skin` 和 Casting，API 还暴露了 `base.SkinSingleTRB`、
+`base.MidSurfExtrusion`（拉伸型材）、`base.FacesMiddleSingle` 和
+`base.CurvesMiddle`（单面 / 单曲线）。QA 辅助函数：
+`mesh.CheckMiddleSurface`、`mesh.CheckMiddleMesh`、`mesh.GetMiddleMeshQualityScore`。
 
-`MidSurfExtrusion` is a dead end as an automatic generator: it takes **no
-arguments**, returns a count (3 on a crash box, 1 on a sill insert), and creates
-**zero** faces - tested on two parts, with and without a prior selection
-(`base.SelectEntities` does not exist in this build). It also burned 35 s on the
-sill insert. Do not spend time on it again; `MiddleGeometry` at tol 2.0 is the
-usable geometry path.
+`MidSurfExtrusion` 作为自动生成器是条死路：它**不接受任何参数**，返回一个计数
+（吸能盒上为 3，门槛嵌入件上为 1），却创建了**零个**面——在两个零件上测试过，
+有无预先选择都试了（本次构建中 `base.SelectEntities` 并不存在）。它还在门槛嵌入件
+上白白烧掉 35 s。不要再在它身上花时间；tol 2.0 的 `MiddleGeometry` 才是可用的
+几何路径。
 
-## Why long batches must not go through the MCP server
+## 为什么长批次不能走 MCP 服务器
 
-Measured on a 540-part body-in-white folder, four disconnects in one afternoon. The chain:
+在 540 零件的白车身文件夹上实测，一个下午断开四次。这条链是：
 
-1. ANSA's kernel dies outright on some geometry - the log ends with
-   `running... finished.` and no Python traceback at all, so the script never sees
-   an exception.
-2. The `ansa` MCP server is the **parent** of that ANSA process. When ANSA goes,
-   the server goes with it: the state file's `pid` and `ansa_pid` both point at
-   processes that no longer exist.
-3. The host does not respawn a stdio server by itself, so every crash costs a
-   manual reconnect.
+1. ANSA 的内核在某些几何上会直接死掉——日志以
+   `running... finished.` 结束，完全没有任何 Python 回溯，所以脚本根本看不到
+   异常。
+2. `ansa` MCP 服务器是该 ANSA 进程的**父进程**。ANSA 一走，服务器跟着走：
+   状态文件里的 `pid` 和 `ansa_pid` 都指向已经不存在的进程。
+3. 宿主不会自己重启 stdio 服务器，所以每次崩溃都要付一次手工重连。
 
-Nothing inside the server can fix (3). `scripts/parallel_batch.py` sidesteps the
-whole chain by launching `ansa64.bat -nogui -exec` directly: no connector in the
-path, no 600 s tool limit, and a crash costs one part.
+服务器内部的任何东西都修不了第 (3) 条。`scripts/parallel_batch.py` 通过直接启动
+`ansa64.bat -nogui -exec` 绕开了整条链：路径上没有连接器，没有 600 s 的工具时限，
+一次崩溃只损失一个零件。
 
-### Four traps in that driver, all hit for real
+### 那个驱动里的四个坑，全都真踩过
 
-- **A relative `--src` / `--out` kills every worker before ANSA starts.** A worker's
-  cwd is its own slice folder and the generated `.bat` is run from there, so
-  `--out out` produced a runner whose `load_script` was `out/_driver/slices/w1.py`
-  - resolved against `<out>/_driver/slices/rHHMMSS/w1/`, where it does not exist.
-  All workers exited `rc=1` immediately, the driver burned its 3 restarts, and
-  `w1.out` held exactly one line: `'out' is not recognized as an internal or
-  external command`. Nineteen relative paths, one message, 5 minutes of the 95-part
-  run. `--mpar` / `--qual` are the same class and worse: relative values make
-  `process_part.py`'s `os.path.isfile()` false, so the mesh parameters are dropped
-  **and the part still reports `done`**. `main()` now `abspath`s `--src`, `--out`,
-  `--mpar`, `--qual`, `--ana-bat` before building anything; verified by re-running
-  a 5-part and a 2-part smoke with relative paths (both `rc=0`, generated PARAMS
-  contain 0 relative entries, 2/2 sheet parts still delivered `.nas`).
-- **A dead ANSA leaves the cmd.exe wrapper alive.** Watching the process for exit
-  reports "still running" forever: four workers sat idle for 11 minutes while
-  everything looked healthy. The only reliable signal is the progress file going
-  stale - 200 s without a new line means the worker is dead or hung, kill the
-  process tree and restart.
-- **`shutil.rmtree` on a slice folder trips the bulk-delete guard.** Clearing 57
-  stale hardlinks before a restart exceeded the guard's threshold and killed the
-  driver itself. Every run and every restart now gets a fresh directory and
-  nothing is ever deleted.
-- **The merged progress file must be appended to, never rewritten.** `_progress.jsonl`
-  also holds every record from an earlier MCP-driven phase; rewriting it with just
-  the current run's worker records dropped 490 rows and cost the summary. It was
-  rebuilt from `汇总.csv` plus the worker files.
+- **相对的 `--src` / `--out` 会在 ANSA 启动之前干掉每一个 worker。** worker 的
+  cwd 是它自己的分片文件夹，生成的 `.bat` 也从那里运行，于是 `--out out` 产生的
+  运行器中 `load_script` 是 `out/_driver/slices/w1.py`
+  ——它相对 `<out>/_driver/slices/rHHMMSS/w1/` 解析，而这个路径并不存在。
+  所有 worker 立刻以 `rc=1` 退出，驱动烧掉了它的 3 次重启，而 `w1.out` 里只有一行：
+  `'out' is not recognized as an internal or external command`。十九个相对路径，
+  一条消息，95 零件那趟运行里的 5 分钟。`--mpar` / `--qual` 属于同一类而且更糟：
+  相对值让 `process_part.py` 的 `os.path.isfile()` 为假，于是网格参数被丢掉
+  **而零件仍然报告 `done`**。`main()` 现在会在构建任何东西之前对 `--src`、`--out`、
+  `--mpar`、`--qual`、`--ana-bat` 做 `abspath`；通过用相对路径重跑一个 5 零件和
+  一个 2 零件的冒烟验证过（两者 `rc=0`，生成的 PARAMS 含 0 条相对路径，
+  2/2 个 sheet 零件仍交付了 `.nas`）。
+- **死掉的 ANSA 会把 cmd.exe 包装进程留下来。** 盯着进程等它退出会永远报告
+  “still running”：四个 worker 空转坐等了 11 分钟，而一切看上去都很健康。
+  唯一可靠的信号是进度文件变陈旧——200 s 没有新行就意味着该 worker 已死或已挂起，
+  杀掉进程树并重启。
+- **对分片文件夹调用 `shutil.rmtree` 会触发批量删除守卫。** 重启前清理 57 个陈旧
+  硬链接超过了守卫的阈值，把驱动本身干掉了。现在每次运行、每次重启都得到一个
+  全新目录，并且永不删除任何东西。
+- **合并后的进度文件必须追加，绝不可重写。** `_progress.jsonl` 里还存着更早的
+  MCP 驱动阶段的所有记录；只拿当前运行的 worker 记录去重写它，丢掉了 490 行，
+  牺牲了汇总结果。它是从 `汇总.csv` 加上各 worker 文件重建回来的。
 
-Also: `json.dumps` on a params dict emits `false`, which is not Python - generating
-a runner script with it produces an instant `NameError`. Use `pprint.pformat`.
+另外：对参数字典用 `json.dumps` 会输出 `false`，那不是 Python
+——用它生成运行器脚本会立刻 `NameError`。请用 `pprint.pformat`。
 
-### Parallelism that actually helps
+### 真正有用的并行
 
-16 logical cores, 4 workers, ~0.9 GB RSS each: 2.2 parts/min on a folder whose
-tail parts take 30-60 s each. More interesting than the speed:
+16 个逻辑核，4 个 worker，每个约 0.9 GB RSS：在尾部零件每个要花 30-60 s 的文件夹上
+达到 2.2 零件/min。比速度更有意思的是：
 
-**four workers ran 25 parts with zero crashes, while the single-process runs died
-every 30-40 minutes.** Each worker exits after ~8 parts, so far less accumulated
-kernel state. Shorter process lifetimes are more stable than one long one.
+**四个 worker 跑了 25 个零件零崩溃，而单进程运行每 30-40 分钟就死一次。**
+每个 worker 在约 8 个零件后退出，累积的内核状态少得多。更短的进程寿命比一个
+长寿命进程更稳定。
 
-### Parts that kill a batch
+### 会把批次搞死的零件
 
-Two classes showed up on 540 parts, both non-structural trim:
+在 540 个零件上出现了两类，都是非结构装饰件：
 
-| part | behaviour | handling |
+| 零件 | 表现 | 处理 |
 |---|---|---|
-| `B####_A##########` | crashes ANSA when processed **after other parts**, fine alone (99 509 shells, T=1.062) | run in its own process |
-| `O###`/`O###` 泡沫塑料盖, `O###`/`O###`/`O###` NVH 贴条 | Casting or meshing hangs indefinitely, no crash | mass-equivalent these; they are G11 non-structural anyway |
+| `B####_A##########` | 在**其他零件之后**处理时会让 ANSA 崩溃，单独处理则正常（99 509 个壳，T=1.062） | 放在它自己的进程中运行 |
+| `O###`/`O###` 泡沫塑料盖，`O###`/`O###`/`O###` NVH 贴条 | Casting 或划网格无限挂起，不崩溃 | 对这些做质量等效；它们本来就是 G11 非结构件 |
 
-The first one is the useful lesson: "this part crashes ANSA" can mean "this part
-crashes ANSA **in this context**". Retry it alone before writing it off.
+第一个才是有用的教训：“这个零件会让 ANSA 崩溃”可能意味着“这个零件**在此上下文下**
+会让 ANSA 崩溃”。在给它判死刑之前，先单独重试一次。
 
-## Casting second pass - the numbers
+## Casting 第二遍 - 数字
 
-Seven parts a 553-part body-in-white folder had rejected via `Skin`, run through
-`scripts/casting_midsurf.py` with `engine="mesh"` and the project's 5 mm
-`.ansa_mpar` / `.ansa_qual`:
+一个 553 零件的白车身文件夹里被 `Skin` 拒绝的七个零件，用 `engine="mesh"` 和项目的
+5 mm `.ansa_mpar` / `.ansa_qual` 走了一遍 `scripts/casting_midsurf.py`：
 
-| # | part | faces in | mid faces | face rate | shells | gauge mm | time |
+| # | 零件 | 输入面数 | 中面数 | 面成功率 | 壳数 | gauge mm | 耗时 |
 |---|---|---|---|---|---|---|---|
 | 1 | B#### 托架 | 322 | 125 | 100% | 1 486 | 1.52 | 7.1 s |
 | 2 | B#### 横梁 | - | 20 | 100% | 21 298 | 1.52 | 20.0 s |
@@ -135,143 +124,127 @@ Seven parts a 553-part body-in-white folder had rejected via `Skin`, run through
 | 6 | B#### 托架 | 102 | 10 | 100% | 96 | 3.42 | 2.9 s |
 | 7 | O### 后安装托架 | 145 | 21 | 100% | 1 256 | 1.37 | 2.8 s |
 
-50 s for the seven, 6 `rescued` + 1 `rescued_var` (#2, p2-p98 spread 34% - the
-rear rail genuinely varies, the median is written and the property renamed
-`*_suspect`).
+七个共 50 s，6 个 `rescued` + 1 个 `rescued_var`（第 2 个，p2-p98 离散度 34%——
+后纵梁厚度确实在变，所以写入中位数并把属性重命名为 `*_suspect`）。
 
-For comparison, `MidSurfAuto` on four of the same parts: 33 s, 324 s, 14 s, 14 s -
-370 s total, and the process then died inside the mesher.
+作为对比，对其中四个零件跑 `MidSurfAuto`：33 s、324 s、14 s、14 s——共 370 s，
+然后进程死在了网格器内部。
 
-## Why MidSurfAuto cannot be the second pass here
+## 为什么 MidSurfAuto 在这里做不了第二遍
 
-`base.MidSurfAuto` creates a part called `Middle Skin Shells` holding 1306 SHELL
-and **0 FACE** (B####, verified by reopening the saved `.ansa`). It is a mesher.
-Its elements cannot be re-meshed by another engine, cannot be handed to a Batch
-Mesh session, and carry a mesh from a third algorithm that no `.ansa_mpar`
-controls.
+`base.MidSurfAuto` 会创建一个名为 `Middle Skin Shells` 的零件，装着 1306 个 SHELL
+和 **0 个 FACE**（B####，通过重新打开保存的 `.ansa` 验证）。它是一个网格器。
+它的单元不能被其他引擎重新划分，不能交给 Batch Mesh 会话，携带的是第三种算法
+生成的、任何 `.ansa_mpar` 都控制不了的网格。
 
-ANSA logs `Middle-Casting time : N s` during every MidSurfAuto call - that is the
-Casting routine doing the surface work. `base.MiddleGeometry(faces, tol)` is the
-same routine with the meshing removed, which is why the split works: Casting finds
-the surface, `mesh.Mesh` or Batch Mesh builds the elements.
+每次 MidSurfAuto 调用时 ANSA 都会记录 `Middle-Casting time : N s`——那就是 Casting
+例程在做曲面工作。`base.MiddleGeometry(faces, tol)` 是同一个例程去掉了网格划分，
+这就是拆分能成立的原因：Casting 找出曲面，`mesh.Mesh` 或 Batch Mesh 构建单元。
 
-## Engine comparison - and why most comparisons are wrong
+## 引擎对比 - 以及为什么大多数对比是错的
 
-In one session on one `Skin` result (B####): `mesh.Mesh` gave 204 elements /
-worst aspect 2.864; a second `mesh.Mesh` after deleting the mesh gave 218 / 2.345;
-a Batch Mesh run straight after gave 208 / 2.861.
+在同一个会话里对同一个 `Skin` 结果（B####）：`mesh.Mesh` 给出 204 个单元 /
+最差长宽比 2.864；删掉网格后再来一次 `mesh.Mesh` 给出 218 / 2.345；紧接着跑一次
+Batch Mesh 给出 208 / 2.861。
 
-The apparent "engine A is better" gap is the **run order**. With
-`change_option = macro perimeters` the first pass rewrites the perimeter node
-distribution, so every later pass starts from different perimeters. Compare
-engines only on the first mesh of a fresh Skin, and say which pass a number came
-from.
+表面上“引擎 A 更好”的差距其实是**运行顺序**。使用
+`change_option = macro perimeters` 时，第一遍会重写周界节点分布，于是之后每一遍
+都从不同的周界出发。只能在全新 Skin 的第一次网格上对比引擎，并且要说明某个数字
+来自哪一遍。
 
-## The four defects a 289-part run exposed
+## 一次 289 零件运行暴露的四个缺陷
 
-1. **`Skin` has three buckets.** The return dict carries `skinned`, `check` and
-   `failed`. A `check` group already has its middle surface - ANSA only wants it
-   reviewed. Counting `skinned` alone writes off good parts: 4 of 9 parts reported
-   as `skin_failed` held 58-5 000 `check` faces and meshed fine (`B####` ->
-   10 712 elements).
+1. **`Skin` 有三个桶。** 返回的字典带有 `skinned`、`check` 和 `failed`。`check`
+   组已经拥有了它的中面——ANSA 只是希望它被复核一下。只数 `skinned` 会把好零件
+   判死：9 个被报告为 `skin_failed` 的零件中有 4 个持有 58-5 000 个 `check` 面，
+   而且划网格正常（`B####` -> 10 712 个单元）。
    ```python
    n = sum(len(g.get("skin") or []) for k in ("skinned", "check")
            for g in (ret.get(k) or []))
    ```
-2. **Every retry leaves a part behind.** `Skin(new_part=True)` creates a part per
-   group even when it reports `failed`/`check`. Retry twice and the database holds
-   three stacked middle surfaces, and the mesh lands on all three. Snapshot the
-   part ids first, keep the last attempt, delete the rest.
-3. **`DetectSolidDescription` returns a negative sentinel** (`-1.0`) when it cannot
-   estimate: "no consistent offset pair", not "thick". `T <= 0` means the estimate
-   is unknown - try Skin anyway.
-4. **Output names must not depend on processing order.** One part number can sit at
-   several assembly positions (four different position IDs on one part number). Computing the
-   stem map from a size-sorted list makes two runs disagree and one part overwrite
-   another's `.ansa`. Compute it once from the **name-sorted** full list and hand
-   the same map to every worker.
+2. **每次重试都会留下一个零件。** 即使组报告的是 `failed`/`check`，
+   `Skin(new_part=True)` 也会为每个组创建一个零件。重试两次，数据库里就叠着三个
+   中面，而网格会落在全部三个上。先快照零件 id，保留最后一次尝试，删掉其余的。
+3. **`DetectSolidDescription` 无法估计时会返回一个负哨兵值**（`-1.0`）：含义是
+   “没有一致的偏置对”，而不是“很厚”。`T <= 0` 表示估计值未知——照样去试 Skin。
+4. **输出名不得依赖处理顺序。** 同一个零件号可以出现在多个装配位置（一个零件号上
+   有四个不同的位置 ID）。从按大小排序的列表计算词干映射会让两次运行不一致，
+   并让一个零件覆盖另一个零件的 `.ansa`。只从**按名称排序**的完整列表计算一次，
+   然后把同一张映射表交给每个 worker。
 
-## Verification gates (apply to any of the pipelines)
+## 验证门禁（适用于这里任一流水线）
 
-| gate | expectation |
+| 门禁 | 期望 |
 |---|---|
-| shell count | non-zero and close to `total_area / target^2` |
-| `edge_p50` | within ~6% of target; 20%+ means the target length never applied |
-| `edge_p10`/`p90` | roughly target x (0.8 ... 1.05) |
-| quad ratio | typically 0.8-0.95 |
-| per-part `T` | equals the measured value, and is uniform |
-| `elements_without_T` | **0 for a deliverable deck**, read from the PSHELL state |
-| `placeholder_gauge` | any PSHELL still at `T = 1.0` means the gauge never arrived |
-| faces left | only for parts that were never shelled |
+| 壳数 | 非零，且接近 `total_area / target^2` |
+| `edge_p50` | 在目标值的 ~6% 以内；达到 20%+ 意味着目标尺寸从未生效 |
+| `edge_p10`/`p90` | 大致为目标尺寸 x (0.8 ... 1.05) |
+| 四边形比例 | 通常在 0.8-0.95 |
+| 每个零件的 `T` | 等于实测值，且均匀一致 |
+| `elements_without_T` | **可交付 deck 必须为 0**，从 PSHELL 状态读取 |
+| `placeholder_gauge` | 任何仍停留在 `T = 1.0` 的 PSHELL 都意味着厚度从未送达 |
+| 剩余面 | 仅针对从未壳化的零件 |
 
-`edge_p50` a few percent under target is normal: the mesher projects onto curved
-geometry and `sqrt(area)` is a proxy, not an edge length.
+`edge_p50` 比目标低几个百分点是正常的：网格器会投影到曲面几何上，而
+`sqrt(area)` 只是代理值，不是边长。
 
-## min/max is not reproducible - use p2/p98
+## min/max 不可复现 - 请用 p2/p98
 
-Two instances of `JA10-34-801` in class5.stp have identical geometry and identical
-median (3.25 mm), yet one sampled `[3.0, 3.25]` and passed while the other sampled
-`[2.83, 3.25]` and was blocked. Same part, opposite verdicts, from a 40-element
-min/max window. `JA10-34-803` had a median of 3.23 mm with one mis-paired element
-at 20.137 mm; min/max lets that single element condemn the part.
+class5.stp 中 `JA10-34-801` 的两个实例几何相同、中位数也相同（3.25 mm），然而
+一个采样到 `[3.0, 3.25]` 并通过，另一个采样到 `[2.83, 3.25]` 被拦下。同一个零件，
+相反的判定，源自一个 40 个单元的 min/max 窗口。`JA10-34-803` 的中位数是 3.23 mm，
+却有一个错配的单元在 20.137 mm；min/max 让那单个单元给整个零件判了死刑。
 
-## The `block` policy hazard
+## `block` 策略的隐患
 
-`block` keeps shells whose gauge spread exceeded tolerance and leaves `T` at the
-mesher default 1.0 - and that value **is** what ships. In class5.stp a `block` run
-put 18 298 of 77 034 elements (23.8%) on a placeholder 1.0 mm gauge, invisible to
-every other metric. `drop` is the only policy that yields a deck analysable as-is.
+`block` 会保留厚度离散度超出容差的壳，并把 `T` 留在网格器默认值 1.0——而这个值
+**就是**最终交付的东西。在 class5.stp 中，一次 `block` 运行把 77 034 个单元中的
+18 298 个（23.8%）放在了占位的 1.0 mm 厚度上，对其他所有指标都不可见。`drop`
+是唯一能让产物 deck 直接拿来分析的策略。
 
-## Element size - negative results worth not repeating
+## 单元尺寸 - 不值得重试的负面结果
 
-`mesh.BatchGenerator()` ignores the target length. Editing `target_element_length`
-through `SaveMeshParams`/`ReadMeshParams` has no effect (a 10 mm setting still
-produced 4.85 mm elements on a 5 420 mm2 face). `mesh.SetMeshParamTargetLength`
-rejects every label tried (`''`, `'default'`, `'Target Length'`, `'shell'`, ...).
-Only `MidSurfAuto(length=...)` and the mpar-driven engines honour a size.
+`mesh.BatchGenerator()` 忽略目标尺寸。通过 `SaveMeshParams`/`ReadMeshParams`
+修改 `target_element_length` 没有效果（设为 10 mm，在一个 5 420 mm2 的面上仍产出
+4.85 mm 的单元）。`mesh.SetMeshParamTargetLength` 拒绝试过的每一个标签
+（`''`、`'default'`、`'Target Length'`、`'shell'`、...）。只有
+`MidSurfAuto(length=...)` 和由 mpar 驱动的引擎才认尺寸。
 
-## A 553-part and a 540-part body - classification counts
+## 553 零件和 540 零件的机体 - 分类计数
 
-After the name/part-number gate (see `SKILL.md`): 553 parts = 383 `done`,
-129 `hardware`, 29 `not_sheet_metal`, 12 `skin_failed`. The `A007S` part-number
-block held 118 parts and every one was a standard part; the Chinese Nomenclature
-agreed on 115 of them and covered the 3 with unread names. Eight large standard
-parts (threaded bushings 11 636 mm2, guide sleeves 37 387 mm2) were missed by the
-area rule alone and recovered by the name rule.
+经过名称/零件号门禁之后（见 `SKILL.md`）：553 个零件 = 383 `done`、
+129 `hardware`、29 `not_sheet_metal`、12 `skin_failed`。`A007S` 零件号段持有
+118 个零件，每一个都是标准件；中文 Nomenclature 在其中 115 个上达成一致，
+并覆盖了那 3 个名称无法读取的。八个大尺寸标准件（螺纹衬套 11 636 mm2，
+导向套 37 387 mm2）仅靠面积规则被漏掉，由名称规则找回。
 
-A later full run on a 540-part target set (weld/adhesive references excluded):
-382 `done` via Skin, 129 `hardware`, 20 recovered by the Casting second pass,
-9 unresolved - 4 of them foam covers / NVH strips that need a mass-equivalent
-model rather than a mid-surface. 1 742 602 shell elements, no crash, no restart.
+后来在一个 540 零件的目标集（已排除焊缝/胶粘参考件）上的完整运行：382 个经 Skin
+`done`，129 个 `hardware`，20 个由 Casting 第二遍找回，9 个未解决——其中 4 个是
+需要质量等效模型而非中面的泡沫盖 / NVH 贴条。1 742 602 个壳单元，无崩溃，无重启。
 
-## Repairing a finished batch: two traps
+## 修补已完成的批次：两个陷阱
 
-Both hit while fixing the 540-part run in place.
+两个都是在原地修补那趟 540 零件运行时踩中的。
 
-**The output-stem map must be built from the whole `--src`, not per worker.**
-On that folder 44 part numbers sit at 2-4 assembly positions. Each worker computed
-stems from its own slice, so every instance got the plain code and wrote the same
-file. The delivery looked clean: 540 rows in `汇总.csv`, every `ansa`/`nas` path
-existing - they just pointed at a sibling's file. Counted from disk: **452 `.ansa`
-for 540 parts, 361 `.nas` for 382 shells.** `parallel_batch.py` now writes
-`_driver/stems.json` from the full list and passes it down; `make_summary.py`
-fails any row whose output path another row also claims. Check
-`len(unique nas) == n_done` before shipping anything.
+**输出词干映射必须从整个 `--src` 构建，而不是按 worker 构建。**
+在那个文件夹里，44 个零件号坐落在 2-4 个装配位置上。每个 worker 从自己的分片
+计算词干，于是每个实例都拿到光秃秃的编码，写向同一个文件。交付看起来干净得很：
+`汇总.csv` 里有 540 行，每个 `ansa`/`nas` 路径都存在——只是它们指向了兄弟实例的
+文件。从磁盘上数：**540 个零件只有 452 个 `.ansa`，382 个壳只有 361 个 `.nas`。**
+`parallel_batch.py` 现在从完整列表写出 `_driver/stems.json` 并逐级下传；
+`make_summary.py` 会让任何输出路径被另一行也声称占用的行失败。发出任何东西之前
+先检查 `len(unique nas) == n_done`。
 
-**Re-running into an existing `--out` is not possible on this host.** `process_part`
-removes the old `.ansa`/`.nas` before writing, and the host's
-`SAFE_DELETE_BULK_CONFIRM_REQUIRED` guard counts deletions per turn with a
-threshold of 50 - past it the guard kills the process, and ANSA workers die
-mid-queue with `rc=1` and no traceback (the only clue is one `[safe-delete]` line
-in the worker's stdout). Repair in that situation: write the re-run to a fresh
-subfolder and `os.replace` the files in, moving any existing target to `*.stale`
-first rather than deleting it.
+**在本机无法向已存在的 `--out` 重跑。** `process_part` 在写入前会删掉旧的
+`.ansa`/`.nas`，而宿主的 `SAFE_DELETE_BULK_CONFIRM_REQUIRED` 守卫按轮统计删除
+次数，阈值为 50——超过后守卫会杀掉进程，ANSA worker 在队列中途以 `rc=1` 死掉
+且没有回溯（唯一线索是 worker stdout 里的一行 `[safe-delete]`）。这种情况下的
+修补办法：把重跑写到全新的子文件夹，再用 `os.replace` 把文件换进去，换之前先把
+已存在的目标改名为 `*.stale`，而不是删除它。
 
-**Islands are not fragmentation.** `deck_stats.py --blocks` on the 4 multi-block
-parts showed blocks of 60 000-341 000 mm2 (inner wall / outer wall / bulkheads) -
-normal automotive body geometry. The same scan found the real debris: a 2-element / 2 mm2
-island on two instances of `A##########` and two 16-element slivers on
-`A##########`. Small and floating, they are still not harmless - an island has no
-connection and no boundary condition, so the stiffness matrix gets a singular
-block. Removing them took one ANSA pass each and dropped `A##########` from 9
-components to 7.
+**孤岛不是碎片化。** 对 4 个多块零件跑 `deck_stats.py --blocks`，显示出
+60 000-341 000 mm2 的块（内壁 / 外壁 / 隔板）——正常的汽车车身几何。同一次扫描
+找到了真正的残渣：`A##########` 的两个实例上各有一个 2 单元 / 2 mm2 的孤岛，
+以及 `A##########` 上两个 16 单元的细碎面。虽小且悬浮，它们仍然不是无害的——
+孤岛没有任何连接，也没有边界条件，所以刚度矩阵会得到一个奇异块。清除它们每个
+用一趟 ANSA，并把 `A##########` 从 9 个连通分量降到 7 个。

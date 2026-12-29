@@ -11,6 +11,11 @@ README / USAGE 不再各自写版本号，改动到这里就同步。
 
 ## 2026-12-29
 
+### 技能文档中文化
+
+- 7 个英文技能（`ansa-adhesive-connection`、`ansa-biw-preprocess`、`ansa-bolt-connection`、`ansa-bushing-connection`、`ansa-midsurface-mesh`、`ansa-seam-weld`、`ansa-spot-weld`）的 `SKILL.md` 与 9 篇 `references/*.md` 译为简体中文，英文原文原样保留为同目录 `*.en.md` 备份。为什么：中文工程师读技能文档更快，且术语与已中文化的 `biw-*` 技能统一；英文备份可随时对照原文。
+- 只翻译叙述文字：frontmatter 仅 `description` 改为中文（`name`、`agent_created`、`metadata` 及中英文触发词不变），代码块、命令、参数、API 名、卡片/单元名、数字与单位保持原样；标题层级、表格与列表逐项对应。校验：备份与 `HEAD` 原文一致，16 个文件的结构/代码块/数字比对无遗漏，`tests/test_no_abs_paths.py` 与 46 个离线套件全过。
+
 ### 展示与工程能力整理
 
 - 新增公开案例目录 `showcase/README.md`，发布白车身前处理案例的 HTML、PDF、脱敏汇总数据和图像，并与已有副车架案例互链；中英文项目主页同步更新。区分 553 件输入审计、历史模块实测、副车架求解闭环及待执行的整车重建。

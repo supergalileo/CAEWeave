@@ -1,19 +1,19 @@
-# Verified ANSA / OptiStruct API facts (bushings)
+# 已验证的 ANSA / OptiStruct API 事实（衬套）
 
-Everything below was executed, not read from documentation. ANSA 2020, NASTRAN
-deck, OptiStruct 2020.
+以下内容全部经过实际执行，而非从文档摘录。ANSA 2020、NASTRAN
+deck、OptiStruct 2020。
 
-## Creating the entities
+## 创建实体
 
-| entity | how it works | notes |
+| 实体 | 生效方式 | 备注 |
 |---|---|---|
-| GRID | `base.InputNastran` only | `CreateEntity(DECK,"GRID",{...})` returns None |
-| PBUSH | `CreateEntity(DECK,"PBUSH")` works, fields K1..K6 readable/writable via `GetEntityCardValues` / `SetEntityCardValues` | text import is simpler and keeps K order explicit |
-| CBUSH | **text import only** | `CreateEntity(DECK,"CBUSH")` returns None |
-| RBE2 | `base.CreateEntity(DECK,"RBE2",{"GN":gn,"GM NSET":set,"CM":"123456"})` | build the SET first |
-| SET | `base.CreateEntity(DECK,"SET",{"Name":...})` + `base.AddToSet(set,[...])` | one SET per spider |
+| GRID | 只能 `base.InputNastran` | `CreateEntity(DECK,"GRID",{...})` 返回 None |
+| PBUSH | `CreateEntity(DECK,"PBUSH")` 可用，字段 K1..K6 可通过 `GetEntityCardValues` / `SetEntityCardValues` 读写 | 文本导入更简单，且让 K 的顺序显式可见 |
+| CBUSH | **只能文本导入** | `CreateEntity(DECK,"CBUSH")` 返回 None |
+| RBE2 | `base.CreateEntity(DECK,"RBE2",{"GN":gn,"GM NSET":set,"CM":"123456"})` | 先建 SET |
+| SET | `base.CreateEntity(DECK,"SET",{"Name":...})` + `base.AddToSet(set,[...])` | 每个蛛网一个 SET |
 
-Minimal card block that imports cleanly (free field, comma separated):
+可干净导入的最小卡片块（自由场，逗号分隔）：
 
 ```
 BEGIN BULK
@@ -25,66 +25,67 @@ CBUSH,1,7001,970001,970002,970101
 ENDDATA
 ```
 
-The `K` flag after the pid is mandatory. Without it ANSA reads K1..K6 as 0
-(verified with two variants of the same card).
+pid 后面的 `K` 标志是必需的。没有它，ANSA 会把 K1..K6 读成 0
+（已用同一卡片的两个变体验证）。
 
-## Reading a model back
+## 回读模型
 
-- nodes: `base.CollectEntities(DECK, None, "GRID")`, position via `n.position`,
-  id via `n._id`
-- shells: the type string is `SHELL`, **not** `CQUAD4`/`CTRIA3` (those
-  return 0 and make you think the import failed)
-- CBAR / CBUSH / PBUSH / RBE2 / PSHELL: plain type strings work
-- PBUSH values: `get_entity_values(DECK, ["K1", ..., "K6"])` returns the six K as written -
-  use it to prove the export did not lose a field
+- 节点：`base.CollectEntities(DECK, None, "GRID")`，位置用 `n.position`，
+  id 用 `n._id`
+- 壳单元：类型字符串是 `SHELL`，**不是** `CQUAD4`/`CTRIA3`（后者
+  返回 0，会让人以为导入失败）
+- CBAR / CBUSH / PBUSH / RBE2 / PSHELL：直接用类型字符串即可
+- PBUSH 数值：`get_entity_values(DECK, ["K1", ..., "K6"])` 按写入值返回六个 K——
+  用它证明导出没有丢字段
 
-## OptiStruct card reading
+## OptiStruct 卡片读取
 
-- CBUSH field 6 is **G0 = grid id**. Putting a coordinate-system id there gives
+- CBUSH 第 6 字段是 **G0 = grid id**。在那里放坐标系 id 会得到
   `*** ERROR # 1000 *** ... Incorrect data in field # 9. Field 'CID' of CBUSH bulk data.`
-  (the reader shifts the remaining fields left).
-- G0 pointing at a non-existent grid: `*** ERROR #14 *** ... Missing GRID GO # 101 referenced by CBUSH # 1`.
-- No G0, no CID, blank X1/X2/X3: only K1 may be non-zero,
+  （读取器会把其余字段左移）。
+- G0 指向不存在的 grid：`*** ERROR #14 *** ... Missing GRID GO # 101 referenced by CBUSH # 1`。
+- 没有 G0、没有 CID、X1/X2/X3 为空：只有 K1 可非零，
   `*** ERROR #99 *** K2/M2/B2, K3/M3/B3, K5/M5/B5, and K6/M6/B6 on PBUSH must be zero ...`
-- Zero-length element: `*** ERROR #40 ***`. 2 mm is enough.
-- Fixed-field 8-column cards must be built column by column
-  (`"%-8s"` per field); a shifted field gives
+- 零长度单元：`*** ERROR #40 ***`。2 mm 就足够。
+- 固定场 8 列卡片必须逐列构建
+  （每个字段 `"%-8s"`）；字段错位会得到
   `*** ERROR #1484 *** ... Field 2 contains embedded blank(s).`
-- `PARAM,CHECKEL,NO` is needed when the mesh contains slivers
-  (`*** ERROR #2203 *** Acceptable range violation: Vertex Angle ...`).
-- One `SPC` card per subcase: a second one gives
-  `*** ERROR #1009 *** Multiple "SPC" cards in SUBCASE # 1`. Merge the DOFs into
-  the same SID instead.
-- ANSA writes its own `SET` cards into the deck; strip them (and their numeric
-  continuation lines) before handing the deck to OptiStruct.
+- 网格含有狭长单元（slivers）时需要 `PARAM,CHECKEL,NO`
+  （`*** ERROR #2203 *** Acceptable range violation: Vertex Angle ...`）。
+- 每个子工况只能有一张 `SPC` 卡片：第二张会得到
+  `*** ERROR #1009 *** Multiple "SPC" cards in SUBCASE # 1`。应改为
+  把自由度合并到同一个 SID。
+- ANSA 会把自己的 `SET` 卡片写进 deck；在把 deck 交给 OptiStruct 之前
+  要把它们（及其数字续行）去掉。
 
-## Reading results
+## 读取结果
 
-- Displacements: `.pch` grid-point displacement records, 16 columns per value,
-  the gid field is 10 wide and a negative number overflows one column to the
-  left, so parse with a regex:
-  `re.compile(r"[-+]?\d+\.\d+E[-+]\d+")` rather than by column offsets.
-- SPC forces: sum over **all** SPC grids present in the .pch, not over the few
-  ids the script remembers - otherwise the equilibrium check is meaningless.
+- 位移：`.pch` 的 grid 点位移记录，每个值占 16 列，
+  gid 字段宽 10 列，负数会向左溢出一列，
+  因此用正则解析：
+  `re.compile(r"[-+]?\d+\.\d+E[-+]\d+")`，而不是按列偏移。
+- SPC 反力：对 .pch 中出现的**所有** SPC grid 求和，
+  而不是脚本记住的那几个 id——否则平衡校核
+  没有意义。
 
-## Batch-mode facts
+## 批处理模式事实
 
-- `base.Open` on a `.ansa` file returns 2 and loads nothing; use GUI mode.
-- `base.Open` on a CATPart/STEP replaces the model - hence the two-stage
-  extract/build split, and `session.New("discard")` before reloading.
-- `OutputNastran` re-emits fixed-field cards, so the exported deck no longer
-  looks like the free-field input - that is expected and it is the format
-  OptiStruct and ANSA both accept.
-- **But it glues 9-character values.** A PBUSH written free-field comes back as
-  `PBUSH     960001K          236.1   1000.   1000. 27429.8161333.3161333.3` -
-  K4 and K5 fused into one 9-column token, so read-back and the solver see
-  `27429.8` and a damaged K5/K6. The builder rewrites every PBUSH as
-  `PBUSH,pid,K,k1,...,k6` after `OutputNastran`; read-back then gives
-  236.137 / 1000 / 1000 / 27429.8 / 161333 / 161333 exactly.
+- 对 `.ansa` 文件调用 `base.Open` 返回 2 且不加载任何内容；请用 GUI 模式。
+- 对 CATPart/STEP 调用 `base.Open` 会替换模型——因此采用提取/构建
+  两阶段拆分，并在重新加载前调用 `session.New("discard")`。
+- `OutputNastran` 会重新输出固定场卡片，因此导出的 deck 不再
+  像自由场输入——这是预期行为，而且正是 OptiStruct 与 ANSA 都接受的
+  格式。
+- **但它会粘连 9 字符的数值。** 以自由场写出的 PBUSH 回来会变成
+  `PBUSH     960001K          236.1   1000.   1000. 27429.8161333.3161333.3`——
+  K4 与 K5 熔成一个 9 列 token，于是回读和求解器看到的是
+  `27429.8` 和被破坏的 K5/K6。构建器在 `OutputNastran` 之后
+  把每个 PBUSH 重写为 `PBUSH,pid,K,k1,...,k6`；此后回读精确得到
+  236.137 / 1000 / 1000 / 27429.8 / 161333 / 161333。
 
-## CBUSH formulation (measured, not assumed)
+## CBUSH 公式（实测，而非假设）
 
-- A CBUSH is a **two-node spring** between the six DOFs of GA and GB; it has no
-  length coupling. Same PBUSH, 2 mm versus 44 mm element, class5 LC2/LC3:
-  165.6 / 9913.9 N/mm both ways. The lever compliance `(L/2)^2/K5` that
-  earlier notes claimed does not exist; do not scale K2 to compensate it.
+- CBUSH 是 GA 与 GB 的六个自由度之间的**两节点弹簧**；它没有
+  长度耦合。同一 PBUSH，2 mm 与 44 mm 单元，class5 LC2/LC3：
+  两种长度都是 165.6 / 9913.9 N/mm。早期笔记声称的杠杆柔度 `(L/2)^2/K5`
+  并不存在；不要缩放 K2 去补偿它。

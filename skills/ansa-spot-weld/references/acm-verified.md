@@ -1,191 +1,151 @@
-# ACM spot welds — what was measured on ANSA 24.1.2
+# ACM 焊点——在 ANSA 24.1.2 上的实测结果
 
-Every number here came from the BIW 553-reference model (540 target parts, 13
-connection-reference CATParts) on a 16-core / 64 GB workstation. Nothing is
-"documented behaviour" unless it says so.
+这里的每个数字都来自 BIW 553 参考模型（540 个目标零件、13 个连接参考 CATPart），运行在 16 核 / 64 GB 工作站上。除非明确说明，没有任何内容属于“文档化行为”。
 
-## The connection library
+## 连接库
 
-| fact | value |
+| 事实 | 数值 |
 |---|---|
-| connection bodies in the 13 reference CATParts | **6 943** |
-| by file tag | WELD 6 050, ADHESIVE 893 |
-| by measured shape | spot 5 792, strip 768, unknown 383 |
-| spot diameters | 8 mm × 4 736, 9 mm × 656, 6 mm × 298, 10 mm × 92 |
-| faces per spot body | 4 (16 bodies had 8) |
-| CAD body → ANSA entity | one `PSHELL` group per body; the whole CATPart is one `ANSAPART` |
-| nearest nugget centre distance | 15.1 mm minimum, 33.5 mm median |
+| 13 个参考 CATPart 中的连接几何体 | **6 943** |
+| 按文件标签 | WELD 6 050，ADHESIVE 893 |
+| 按实测形状 | spot 5 792，strip 768，unknown 383 |
+| 焊点直径 | 8 mm × 4 736，9 mm × 656，6 mm × 298，10 mm × 92 |
+| 每个焊点几何体的面数 | 4（有 16 个几何体为 8） |
+| CAD 体 → ANSA 实体 | 每个几何体一个 `PSHELL` 组；整个 CATPart 是一个 `ANSAPART` |
+| 最近焊核中心距离 | 最小 15.1 mm，中位 33.5 mm |
 
-**The nugget is a cube, not a sphere.** 8×8×8 mm or 6×6×6 mm, 4 faces. The
-Chinese "小球" describes how it looks on screen, not the body type.
+**焊核是立方体，不是球体。** 8×8×8 mm 或 6×6×6 mm，4 个面。中文里的“小球”描述的是它在屏幕上的样子，而不是几何体类型。
 
-**Layer count is not in the geometry.** No stacked bodies: nearest centres are
-15 mm apart, so a 3T weld is one cube. `SPOTWELD_2T/3T/4T` naming exists in other
-projects' data, not in this library.
+**层数不在几何中。** 没有堆叠的几何体：最近的中心相距 15 mm，所以 3T 焊点就是一个立方体。`SPOTWELD_2T/3T/4T` 这种命名只存在于其他项目的数据中，本库没有。
 
-## Nugget diameter: geometry says 8, the weld is 6
+## 焊核直径：几何说是 8，焊点是 6
 
-The library body measures 8×8×8 mm; that is the modelling envelope. Writing that
-straight onto the card (`D = 8`) makes every weld 33 % wider than a 6 mm design
-nugget, which changes the RBE3 zone and the brick footprint. Default is 6 mm,
-overridable per run, and the value used is recorded per spot.
+库中几何体的尺寸是 8×8×8 mm；那只是建模包络。直接把它写到卡片上（`D = 8`）会让每个焊点比 6 mm 的设计焊核宽 33 %，从而改变 RBE3 区域和砖单元的覆盖范围。默认值为 6 mm，每次运行可覆盖，并且每个焊点都会记录实际使用的值。
 
-Measured on the 8-part sample, same spots, only `D` changed:
+在 8 零件样本上实测，相同焊点，只改变 `D`：
 
-| `D` | ACM realised | RBE3 | CHEXA | RBE2 fallback |
+| `D` | ACM 已实现 | RBE3 | CHEXA | RBE2 回退 |
 |---|---|---|---|---|
 | 8 mm | 209 / 223 | 2 152 | 329 | 14 |
 | **6 mm** | **215 / 223** | 2 220 | 340 | 8 |
 
-A smaller nugget fits more joints: 6 more welds built as ACM and 6 fewer needed
-the fallback.
+更小的焊核能适配更多接头：多出 6 个焊点以 ACM 构建，同时少了 6 个需要回退。
 
-## Ball radius vs real plate count
+## 球半径与真实板件数
 
-`spot_audit.py` counts plates with a node inside a ball. On the same 381 decks:
+`spot_audit.py` 统计球体内含节点的板件。在同样的 381 个 deck 上：
 
-| radius | 0 plates | 1 | 2 | 3 | 4 | 5 | weldable |
+| 半径 | 0 块板 | 1 | 2 | 3 | 4 | 5 | 可焊 |
 |---|---|---|---|---|---|---|---|
 | 3 mm | 740 | 1 239 | 2 951 | 846 | 26 | – | 65.9 % |
 | 4 mm | 605 | 574 | 2 790 | 1 686 | 144 | 3 | 79.7 % |
 | 6 mm | 526 | 542 | 2 588 | 1 812 | 315 | 18 | 81.6 % |
 | 8 mm | 437 | 534 | 2 568 | 1 839 | 393 | 30 | 83.3 % |
 
-At 3 mm the 3T population halves (1 686 → 846) and "one plate" doubles: the
-middle plate of a 3T stack typically sits 3–5 mm from the nugget centre. At 8 mm
-the 5T/6T column starts growing, i.e. in-plane neighbours get counted.
+在 3 mm 时 3T 总体减半（1 686 → 846），“一块板”翻倍：3T 板叠的中间板件通常距焊核中心 3–5 mm。在 8 mm 时 5T/6T 那几列开始增长，也就是平面内的相邻板被计入了。
 
-**So radius is a pre-filter, never a verdict.** ANSA's projection is.
+**所以半径是预筛，永远不是判定。** ANSA 的投影才是。
 
-## ANSA's own count, descending `find_exactly`
+## ANSA 自身的计数：降序 `find_exactly`
 
-8-part sample (205 931 shells, 225 spots in scope):
+8 零件样本（205 931 个壳单元，范围内 225 个焊点）：
 
-| round | attached | left |
+| 轮次 | 已附着 | 剩余 |
 |---|---|---|
-| n = 5, d = 5 mm | 0 | 225 |
-| n = 4, d = 5 mm | 7 | 218 |
-| n = 3, d = 5 mm | 117 | 101 |
-| n = 2, d = 5 mm | 99 | 2 |
+| n = 5，d = 5 mm | 0 | 225 |
+| n = 4，d = 5 mm | 7 | 218 |
+| n = 3，d = 5 mm | 117 | 101 |
+| n = 2，d = 5 mm | 99 | 2 |
 
-Final: 99×2T, 117×3T, 7×4T, 2 unattachable. **Ball over-count 4** (audit said 4T,
-ANSA found 3T); ANSA never found more plates than the ball.
+最终：99×2T、117×3T、7×4T，2 个不可连接。**球体多计 4 个**（审计说是 4T，ANSA 找到 3T）；ANSA 从未找到比球体更多的板件。
 
-Two spots matched no exact count at any n — they stay unwelded and are listed,
-not silently upgraded.
+有两个焊点在任意 n 下都匹配不到精确数量——它们保持未焊接并被列出，而不是被悄悄升级。
 
-## ACM realisation
+## ACM 实现
 
-| representation | realised | RBE3 | CHEXA | RBE2 | shells |
+| 表示 | 已实现 | RBE3 | CHEXA | RBE2 | 壳单元 |
 |---|---|---|---|---|---|
 | `RBE3-HEXA-RBE3` | 209 / 223 | +2 152 | +329 | 0 | 0 |
 | `SOLID-NUGGET` | 209 / 223 | +2 152 | +329 | 0 | 0 |
 | `ZZZ_NONSENSE` | 209 / 223 | +2 152 | +329 | 0 | 0 |
-| `RBE2` (via `SetDefault`) | 223 / 223 | 0 | 0 | +223 | −9 |
+| `RBE2`（通过 `SetDefault`） | 223 / 223 | 0 | 0 | +223 | −9 |
 
-`329 = 99×1 + 106×2 + 7×3` — **one brick per plate gap**, exactly. A 2T weld owns
-one CHEXA, a 3T two, a 4T three. RBE3 count is 10.3 per realised weld.
+`329 = 99×1 + 106×2 + 7×3`——恰好**每个板件间隙一个砖单元**。2T 焊点拥有一个 CHEXA，3T 两个，4T 三个。每个已实现焊点的 RBE3 数量为 10.3。
 
-Three conclusions:
+三个结论：
 
-1. **The FE name inside `RealizeConnections(conns, {"SpotweldPoint_Type": X})` is
-   ignored for spot welds.** A nonsense string produces the same elements.
-2. **`SetDefault(("SpotweldPoint_Type", rep))` is the working switch** — the only
-   way to get RBE2 at all, and it is session-global and sticky.
-3. **`SOLID-NUGGET` and `RBE3-HEXA-RBE3` are aliases here.** `NumberOfHexas`,
-   `NumOfSupportLayers`, HAZ zones changed nothing at default; the brick count
-   followed the plate gaps.
+1. **`RealizeConnections(conns, {"SpotweldPoint_Type": X})` 内部的 FE 名称对焊点被忽略。** 无意义的字符串会产生完全相同的单元。
+2. **`SetDefault(("SpotweldPoint_Type", rep))` 才是真正起作用的开关**——它是获得 RBE2 的唯一方式，并且会话级全局且具有粘性。
+3. **`SOLID-NUGGET` 与 `RBE3-HEXA-RBE3` 在这里互为别名。** `NumberOfHexas`、`NumOfSupportLayers`、HAZ 区域在默认值下没有任何改变；砖单元数跟随的是板件间隙。
 
-`find_exactly=0` does **not** mean "any count": 225 spots, 0 attached, every
-group empty.
+`find_exactly=0` **并不**表示“任意数量”：225 个焊点，0 个附着，每个组都为空。
 
-`Height = 1.0` + `SpecifyHeight = true` did not change the 209/223: the 14
-refusals are geometric (pattern cannot build that joint), not thickness-degenerate.
+`Height = 1.0` + `SpecifyHeight = true` 没有改变 223 个中的 209 个：这 14 个拒绝是几何原因（pattern 无法构建该接头），而不是厚度退化。
 
-## What the refusals cost, and the fallback
+## 拒绝的代价与回退
 
-14 of 223 (6.3 %) got no FE from the ACM pattern: 11×3T, 3×2T — all on the same
-plate triple `A0072600137 / A0072600531 / A0072600871`. The RBE2 fallback
-realised **14 / 14**, and grew the model by 15 shells (local re-mesh).
+223 个中有 14 个（6.3 %）没有从 ACM pattern 得到 FE：11×3T、3×2T——全都在同一组三板件 `A0072600137 / A0072600531 / A0072600871` 上。RBE2 回退实现了 **14 / 14**，并使模型增加了 15 个壳单元（局部重划网格）。
 
-Final coverage: 223 / 223, `by_rep` = 209 ACM + 14 RBE2, free grids **0**.
+最终覆盖：223 / 223，`by_rep` = 209 ACM + 14 RBE2，自由节点 **0**。
 
-## Export
+## 导出
 
-| card | before patch | after patch |
+| 卡片 | 补丁前 | 补丁后 |
 |---|---|---|
 | CHEXA | 329 | 329 |
 | RBE3 | 2 152 | 2 152 |
 | RBE2 | 14 | 14 |
 | PSOLID | 3 | 3 |
-| MAT1 | 8 (+3 weld MIDs missing) | 11 |
+| MAT1 | 8（缺失 3 个焊缝 MID） | 11 |
 
-`PSOLID 9/10/11` pointed at materials the deck never wrote — the same trap the
-seam solid representation has. Values were taken from the model's own material
-entities, not assumed steel.
+`PSOLID 9/10/11` 指向了 deck 从未写出的材料——这与焊缝实体表示具有相同的陷阱。数值取自模型自身的材料实体，而不是假定为钢材。
 
-The weld material must be **steel**, not "whatever the model happened to hold".
-Two things are needed, and neither alone is enough:
+焊缝材料必须是**钢材**，而不是“模型碰巧持有什么就用什么”。需要两件事，任何单独一件都不够：
 
-| step | what it does | what it does not do |
+| 步骤 | 它做什么 | 它不做什么 |
 |---|---|---|
-| `CreateEntity(deck, "MAT1")` + set `Name=steel`, `E/NU/RHO` | fixes the `.ansa` session; `{"MID": id}` on the weld `PSOLID` is accepted and reads back | the material is **not exported** — probe: id 3 created, deck still wrote only `MAT1 1..2` |
-| post-export patch | writes `MAT1` for every dangling `PSOLID` MID | does not exist in the session |
+| `CreateEntity(deck, "MAT1")` + 设置 `Name=steel`、`E/NU/RHO` | 修正 `.ansa` 会话；焊缝 `PSOLID` 上的 `{"MID": id}` 被接受且可回读 | 材料**不会被导出**——探针：id 3 已创建，deck 仍只写出 `MAT1 1..2` |
+| 导出后补丁 | 为每个悬空的 `PSOLID` MID 写出 `MAT1` | 在会话中并不存在 |
 
-Values: `E 210000`, `NU 0.3`, `RHO 7.85e-9`, emitted in Nastran 8-column compact
-form (`7.85-9`), matching what ANSA itself writes. `G` is left blank so `NU`
-governs.
+取值：`E 210000`、`NU 0.3`、`RHO 7.85e-9`，以 Nastran 8 列紧凑格式（`7.85-9`）输出，与 ANSA 自己写出的格式一致。`G` 留空，由 `NU` 决定。
 
-## Grouping: one property and one part per layer count
+## 分组：每种层数一个属性、一个零件
 
-A realised spot does not live in a normal `ANSAPART`. It gets its own container
-part of type `CNCTN_PSW` **whose id equals the connection id** (verified: solid
-part 100000 ↔ connection 100000), holding that spot's bricks and spiders.
+已实现的焊点并不存放在普通的 `ANSAPART` 中。它有自己的容器零件，类型为 `CNCTN_PSW`，**其 id 等于连接 id**（已验证：体零件 100000 ↔ 连接 100000），其中存放该焊点的砖单元与蛛网。
 
-That mapping is the only reliable address, because:
+该映射是唯一可靠的寻址方式，因为：
 
-| attempt | result |
+| 尝试 | 结果 |
 |---|---|
-| `CollectEntities(deck, None, "CNCTN_PSW")` | **0** - the type is not collectable by name |
+| `CollectEntities(deck, None, "CNCTN_PSW")` | **0**——该类型无法按名称收集 |
 | `GetEntity(deck, "CNCTN_PSW", 100000)` | **None** |
-| `GetEntityPart(solid)._id` | 100000 - works, so elements are grouped by walking `GetEntityPart` |
+| `GetEntityPart(solid)._id` | 100000——可行，因此通过遍历 `GetEntityPart` 来分组单元 |
 
-`connections.GetFirstFeRep(conn)` returns **one RBE3**, not the element list, so
-it cannot be used to collect a spot's bricks.
+`connections.GetFirstFeRep(conn)` 返回的是**一个 RBE3**，而不是单元列表，所以不能用它来收集某个焊点的砖单元。
 
-`base.CreateEntity(deck, "PSOLID" / "ANSAPART", {"Name": ...})` works, and
-`AddToModelContainer(part, entities)` moves elements into it. After regrouping,
-the span-created `PSOLID` has no solids left and is deleted - otherwise the deck
-carries a property with no elements, which reads like a weld that produced
-nothing.
+`base.CreateEntity(deck, "PSOLID" / "ANSAPART", {"Name": ...})` 可用，`AddToModelContainer(part, entities)` 会把单元移入其中。重新分组后，原先创建的 `PSOLID` 已不再拥有体单元，会被删除——否则 deck 会携带一个没有单元的属性，看起来就像一个什么也没生成的焊点。
 
-Measured on the 8-part sample:
+在 8 零件样本上实测：
 
-| group | spots | bricks | RBE3 | expected bricks |
+| 组 | 焊点 | 砖单元 | RBE3 | 期望砖数 |
 |---|---|---|---|---|
-| `SPOT_WELD_2T` | 99 | 97 | 776 | 1 each |
-| `SPOT_WELD_3T` | 117 | 222 | 1 332 | 2 each |
-| `SPOT_WELD_4T` | 7 | 21 | 112 | 3 each |
+| `SPOT_WELD_2T` | 99 | 97 | 776 | 各 1 |
+| `SPOT_WELD_3T` | 117 | 222 | 1 332 | 各 2 |
+| `SPOT_WELD_4T` | 7 | 21 | 112 | 各 3 |
 
-`brick_count_mismatch_total = 0` over every ACM spot; the 2T deficit (97 vs 99)
-is exactly the two spots that fell back to RBE2 — they are in the 2T group as
-`rbe2` elements, not counted as bricks. Both RBE2 fallbacks and RBE3 spiders live
-in the same `CNCTN_PSW` part as their bricks, so grouping by connection id moves
-whichever representation was realised.
+所有 ACM 焊点上 `brick_count_mismatch_total = 0`；2T 的缺口（97 对 99）恰好就是回退为 RBE2 的那两个焊点——它们以 `rbe2` 单元的形式留在 2T 组中，不计入砖单元。RBE2 回退与 RBE3 蛛网都和它们的砖单元同处在那个 `CNCTN_PSW` 零件中，因此按连接 id 分组会一并移动实际实现的那种表示。
 
-RBE2 fallback spots per group on the 8-part sample: 2T 2, 3T 6, 4T 0;
-`spots_without_fe = 0`.
+在 8 零件样本上各组 RBE2 回退焊点数：2T 2、3T 6、4T 0；`spots_without_fe = 0`。
 
-`OutputNastran(path)` takes the **filename only**; passing `(deck, path)` raises
-`TypeError: argument 1 must be str, not int`.
+`OutputNastran(path)` **只接受文件名**；传入 `(deck, path)` 会抛出 `TypeError: argument 1 must be str, not int`。
 
-## Traps confirmed on this run
+## 本次运行确认的陷阱
 
-| trap | evidence |
+| 陷阱 | 证据 |
 |---|---|
-| the title `_小球_` is a cube | 4 faces, 8×8×8, no curvature |
-| one body per weld, not per plate | nearest centres 15 mm apart |
-| `CollectEntities(deck, part, "PSHELL")` = 0 after Nastran import | pid→part map came back empty; the PID hangs off the shells |
-| 8 decks → 9 `ANSAPART` | one empty import container; count parts from files, not from the part list |
-| the reference library is larger than the 540-part model | 526 / 5 802 spots had no plate within 6 mm |
-| ANSA reports failures as a printed id list, not a return value | `AutoSetConnectivityInConnections` returns `None`; only the XML answers per spot |
+| 标题为 `_小球_` 的几何体其实是立方体 | 4 个面，8×8×8，无曲率 |
+| 每个焊点一个几何体，而不是每块板一个 | 最近的中心相距 15 mm |
+| Nastran 导入后 `CollectEntities(deck, part, "PSHELL")` = 0 | pid→part 映射结果为空；PID 挂在壳单元上 |
+| 8 个 deck → 9 个 `ANSAPART` | 多出一个空的导入容器；按文件统计零件，而不是按零件列表 |
+| 参考库比 540 零件的模型更大 | 526 / 5 802 个焊点在 6 mm 内没有板件 |
+| ANSA 把失败以打印出来的 id 列表报告，而不是返回值 | `AutoSetConnectivityInConnections` 返回 `None`；只有 XML 能给出每个焊点的答案 |

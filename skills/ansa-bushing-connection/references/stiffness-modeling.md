@@ -1,24 +1,24 @@
-# Bushing stiffness: what the six K values mean and how they are derived
+# 衬套刚度：六个 K 值的含义及其推导方式
 
-All values in N, mm, MPa (N/mm^2), tonne-mm-s consistent with the rest of the deck.
+所有数值采用 N、mm、MPa（N/mm^2）、tonne-mm-s，与 deck 其余部分一致。
 
-## 1. Element frame
+## 1. 单元坐标系
 
-OptiStruct CBUSH with `G0` (a **grid id**, field 6 of the card) builds its local
-frame from the element axis:
+带 `G0`（一个 **grid id**，卡片第 6 字段）的 OptiStruct CBUSH 由单元轴线
+构建其局部坐标系：
 
-- local x = GA -> GB (the element axis, i.e. the bushing bore axis)
-- local y, z complete the frame; G0 fixes the roll of that frame
+- 局部 x = GA -> GB（单元轴线，即衬套孔口轴线）
+- 局部 y、z 补全该坐标系；G0 固定该坐标系的滚转角
 
-Therefore **K1 is axial, K2/K3 are the two radial directions, K4 is torsion about
-the bore axis, K5/K6 are the two rocking (conical) directions**. This was
-calibrated on class5 with a 100 N probe on each global axis
-(`probe/cb_orient4.py`): PBUSH K=[1000,3000,7000,1e6,1e6,1e6], GB on +Z,
-G0 on +X, gave dz = -0.1000 (K1), dx = -0.0334 (K2), dy = -0.0143 (K3).
+因此 **K1 是轴向，K2/K3 是两个径向，K4 是绕孔口轴线的扭转，
+K5/K6 是两个摇摆（锥形）方向**。这是在 class5 上沿每个全局轴施加
+100 N 探针载荷标定得到的
+（`probe/cb_orient4.py`）：PBUSH K=[1000,3000,7000,1e6,1e6,1e6]，GB 在 +Z，
+G0 在 +X，得到 dz = -0.1000（K1）、dx = -0.0334（K2）、dy = -0.0143（K3）。
 
-## 2. Diagonal model
+## 2. 对角模型
 
-The script writes a diagonal PBUSH:
+脚本写入的是对角 PBUSH：
 
 ```
 K1 = E*A/L            A = pi*(ro^2 - ri^2)
@@ -27,103 +27,104 @@ K4 = G*J/L            J = pi/2*(ro^4 - ri^4)
 K5 = K6 = k_rad*L^2/12
 ```
 
-`E = 4 MPa`, `G = 0.6 MPa` are typical filled-rubber values; `k_rad = 1000 N/mm`
-is a placeholder for a 60-70 mm bore bushing, **not** a measurement. The rocking
-formula is the cantilever one: a radial spring `k` distributed over length L
-rotates by `M*L/(k*L^2/12)`.
+`E = 4 MPa`、`G = 0.6 MPa` 是典型的填充橡胶值；`k_rad = 1000 N/mm`
+是 60-70 mm 孔口衬套的占位值，**不是**实测值。摇摆
+公式采用悬臂梁形式：分布在长度 L 上的径向弹簧 `k`
+转过 `M*L/(k*L^2/12)`。
 
-`ro` defaults to the measured hole-ring radius (the bore the rubber fills), not
-to the rubber outer diameter: the plate area that the spring reacts against is the
-hole footprint, so `ro = r_ring` and `ri = bore radius` keeps `A` and `J`
-consistent with the model.
+`ro` 默认取实测的孔环半径（橡胶填充的孔口），而不是
+橡胶外径：弹簧反作用的板面积是孔的投影范围，
+因此取 `ro = r_ring`、`ri = bore radius` 可使 `A` 和 `J`
+与模型一致。
 
-## 3. Point vs spanning: the element length does not change the stiffness
+## 3. point 与 spanning：单元长度不改变刚度
 
-An OptiStruct CBUSH is a **two-node spring**: it connects the six DOFs of GA to the
-six DOFs of GB through the diagonal PBUSH matrix, with no beam-like length
-coupling. Therefore
+OptiStruct CBUSH 是一个**两节点弹簧**：它通过对角 PBUSH 矩阵
+把 GA 的六个自由度与
+GB 的六个自由度连接起来，没有梁式的长度
+耦合。因此
 
-- a lateral force at one grid gives `u = F/K2` whatever the distance between the
-  grids, and
-- a relative rotation of the two grids gives `M = K5*theta`.
+- 在任一 grid 上施加横向力，无论两个 grid 相距多远，
+  都得到 `u = F/K2`，并且
+- 两个 grid 的相对转动给出 `M = K5*theta`。
 
-So K2 *is* the plate-to-plate radial stiffness and K5/K6 *are* the plate-to-plate
-rocking stiffness. Whether the 44 mm gap is carried by the RBE2 spokes (point
-mode, 2 mm element) or by the element itself (spanning mode) makes no difference
-to the solved model.
+所以 K2 *就是*板到板的径向刚度，K5/K6 *就是*板到板的
+摇摆刚度。44 mm 间隙由 RBE2 辐条承担（point
+模式，2 mm 单元）还是由单元自身承担（spanning 模式），
+对求解模型没有区别。
 
-Verified on class5 - same PBUSH 960001/960002, 1000 N at two loaded points:
+在 class5 上验证——相同 PBUSH 960001/960002，两个加载点各 1000 N：
 
-| build | element length | +Z (node 61698) | +Y (node 58894) |
+| 构建 | 单元长度 | +Z（节点 61698） | +Y（节点 58894） |
 |---|---|---|---|
 | point | 2 mm | 165.6 N/mm | 9913.9 N/mm |
 | spanning | 44 mm / 24 mm | 165.6 N/mm | 9913.9 N/mm |
 
-Equal to five digits (`out/117_solve_pair.py`). Two more variants on the same
-deck show what the "fixes" actually do (`out/116_bush_variants.py`):
+五位有效数字完全一致（`out/117_solve_pair.py`）。同一 deck 上的另外两个变体
+展示了这些"修正"实际做了什么（`out/116_bush_variants.py`）：
 
-| variant | +Z | +Y |
+| 变体 | +Z | +Y |
 |---|---|---|
-| point / spanning, physical K | 165.6 | 9913.9 |
-| spanning, `rigid_rocking` (K5=K6=1e5*k_rad) | 200.2 (+21 %) | 8795.9 |
-| spanning, K2=4*k_rad, physical K5 | 178.8 (+8 %) | 8574.9 |
+| point / spanning，物理 K | 165.6 | 9913.9 |
+| spanning，`rigid_rocking`（K5=K6=1e5*k_rad） | 200.2 (+21 %) | 8795.9 |
+| spanning，K2=4*k_rad，物理 K5 | 178.8 (+8 %) | 8574.9 |
 
-### Corrected claim
+### 更正后的结论
 
-Earlier revisions of this skill argued that a long element adds lever compliance
-`(L/2)^2/K_rock`, that the face stiffness therefore collapses to `k_rad/4`, and
-that K2 had to be scaled by 4. That is **not** how a CBUSH behaves - the A/B above
-shows identical results for 2 mm and 44 mm with the same K, so the lever term does
-not exist and the 4x scale only stiffens the joint. Do not reintroduce it.
+本技能的早期版本曾主张：长单元会带来杠杆柔度
+`(L/2)^2/K_rock`，因此面刚度会塌缩到 `k_rad/4`，
+所以 K2 必须乘以 4。CBUSH 的行为**并非**如此——上面的 A/B 对比
+显示，相同 K 下 2 mm 与 44 mm 的结果完全一致，因此杠杆项并
+不存在，4 倍缩放只会让接头变硬。不要再引入这种说法。
 
-### Choosing
+### 如何选择
 
-- **point** (default): 3 grids per bushing, element length 2 mm, the spokes carry
-  the gap. Fewer nodes, no ring band needed at both plates.
-- **spanning**: grids at the two plate planes, the element spans the real gap. Use
-  it when the gap must be visible in the deck, when the plates are far apart, or
-  when the analyst will measure the element length in the GUI.
-- Either way the RBE2 spider rigidifies the hole ring; for bore stresses use RBE3
-  or a meshed rubber body.
+- **point**（默认）：每个衬套 3 个 grid，单元长度 2 mm，间隙由辐条
+  承担。节点更少，且不需要在两块板上都取环带。
+- **spanning**：grid 位于两个板平面处，单元跨越真实间隙。
+  当间隙必须在 deck 中可见、两块板相距较远，或
+  分析人员会在 GUI 中测量单元长度时使用。
+- 无论哪种方式，RBE2 蛛网都会把孔环刚化；考察孔口应力请用 RBE3
+  或网格化的橡胶体。
 
-## 4. When the real matrix is known
+## 4. 已知真实刚度矩阵时
 
-A measured bushing gives a 6x6 (or at least K_rad, K_ax, K_tor, K_rock). Feed
-`k_rad` with the measured radial value and use `mode: "point"`: then K2 is the
-measured number and nothing is double counted. A full 6x6 with coupling needs
-PBUSH's K1..K6 plus MATS/PBUSH coupled form - outside this skill; do not fake
-coupling with diagonal terms.
+实测的衬套会给出一个 6x6 矩阵（或至少给出 K_rad、K_ax、K_tor、K_rock）。把
+实测径向值作为 `k_rad` 传入并使用 `mode: "point"`：这样 K2 就是
+实测数值，不会有任何重复计算。带耦合项的完整 6x6 需要
+PBUSH 的 K1..K6 加上 MATS/PBUSH 耦合形式——超出
+本技能范围；不要用对角项伪造耦合。
 
-## 5. What to check on the solved model
+## 5. 求解后的模型要检查什么
 
-1. One load case per direction, 1000 N at a point far from the bushings.
-2. Compare the loaded-point displacement with `F / k_total` where
-   `k_total` is the series/parallel combination of the bushings in that load path.
-3. A 4x error in one direction and not in the others means the PBUSH order is
-   wrong (radial written into K1), or K2 was scaled by 4 under the lever theory a
-   CBUSH does not have.
-4. Fixing the bushing grids instead of the plates turns the model into a
-   "bushing-only" compliance test - useful to isolate the spring, not the
-   structure's stiffness.
+1. 每个方向一个工况，在远离衬套的某点施加 1000 N。
+2. 把加载点位移与 `F / k_total` 比较，其中
+   `k_total` 是该传力路径上各衬套的串/并联组合。
+3. 只有某一个方向出现 4 倍误差而其他方向正常，说明 PBUSH 顺序
+   错了（径向写进了 K1），或者按 CBUSH 并不存在的杠杆理论
+   把 K2 乘了 4。
+4. 固定衬套 grid 而不是固定板件，会把模型变成
+   "仅衬套"的柔度测试——有助于隔离弹簧，而不是
+   结构刚度。
 
-## 6. Results from class5 (for reference)
+## 6. class5 的结果（供参考）
 
-Delivered deck (`out/08_class5/full/class5_bush.nas`): 2 bushings, CBUSH length
-2 mm, PBUSH 7001 = [180.3, 1000, 1000, 18297.8, 161333.3, 161333.3], PBUSH 7002 =
-[330.5, 1000, 1000, 33545.9, 48000, 48000]. Bushings fixed at the inner grids,
-1000 N applied:
+交付的 deck（`out/08_class5/full/class5_bush.nas`）：2 个衬套，
+CBUSH 长度 2 mm，PBUSH 7001 = [180.3, 1000, 1000, 18297.8, 161333.3, 161333.3]，
+PBUSH 7002 = [330.5, 1000, 1000, 33545.9, 48000, 48000]。衬套固定在其内侧
+grid 上，施加 1000 N：
 
-| case | elastic | bushings rigid | ratio |
+| 工况 | 弹性 | 衬套刚性 | 比值 |
 |---|---|---|---|
-| vertical, mid body | 2278 N/mm | 3337 | 0.68 |
-| vertical, rear tip | 178 N/mm | 632 | 0.28 |
-| lateral | 8331 N/mm | 9851 | 0.85 |
-| torsion about X | 6.06e5 N*mm/deg | 1.70e6 | 0.36 |
-| axial | 2443 N/mm | 3039 | 0.80 |
+| 垂向，车身中部 | 2278 N/mm | 3337 | 0.68 |
+| 垂向，后端 | 178 N/mm | 632 | 0.28 |
+| 侧向 | 8331 N/mm | 9851 | 0.85 |
+| 绕 X 扭转 | 6.06e5 N*mm/deg | 1.70e6 | 0.36 |
+| 轴向 | 2443 N/mm | 3039 | 0.80 |
 
-The skill, which measures the hole ring instead of assuming 31.5 mm, writes
-K1 = 236.1 / 432.9 N/mm and gives 165.6 N/mm (+Z at node 61698) and 9913.9 N/mm
-(+Y at node 58894) with either idealisation.
+本技能改为实测孔环而不是假设 31.5 mm，写出
+K1 = 236.1 / 432.9 N/mm，并在两种理想化下都给出 165.6 N/mm（+Z，节点 61698）
+和 9913.9 N/mm（+Y，节点 58894）。
 
-The bushings dominate the rear-tip vertical and the torsional stiffness: any
-absolute claim on those numbers requires the real rubber data.
+衬套主导了后端的垂向刚度与扭转刚度：
+要对这些数值做任何绝对化的断言，都需要真实的橡胶数据。

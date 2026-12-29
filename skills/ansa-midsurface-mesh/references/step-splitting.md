@@ -1,29 +1,28 @@
-# Splitting an assembly STEP - measurements
+# 拆分装配 STEP - 实测
 
-Everything here comes from one real file: a 51 MB CATIA V5R21 STEP of a
-tailgate, `CONFIG_CONTROL_DESIGN` (AP203), written 2016.
+这里的一切都来自一个真实文件：一个 51 MB 的 CATIA V5R21 STEP（尾门），
+`CONFIG_CONTROL_DESIGN`（AP203），写于 2016 年。
 
-## What the file contains
+## 文件里有什么
 
-| count | entity |
+| 数量 | 实体 |
 | ----- | ------ |
-| 588 772 | entities in total, **one per line**, no continuation lines |
+| 588 772 | 实体总数，**每行一个**，没有续行 |
 | 45 | `PRODUCT` |
 | 45 | `SHAPE_DEFINITION_REPRESENTATION`, `SHAPE_REPRESENTATION` |
-| 33 | `ADVANCED_BREP_SHAPE_REPRESENTATION` (the parts that carry geometry) |
+| 33 | `ADVANCED_BREP_SHAPE_REPRESENTATION`（携带几何的零件） |
 | 177 | `MANIFOLD_SOLID_BREP` |
 | 7 800 | `ADVANCED_FACE` |
 | 79 | `NEXT_ASSEMBLY_USAGE_OCCURRENCE` / `CONTEXT_DEPENDENT_SHAPE_REPRESENTATION` / `ITEM_DEFINED_TRANSFORMATION` |
-| 12 | `PRODUCT_DEFINITION` (assembly nodes, no geometry) |
-| 33 | `PRODUCT_DEFINITION_WITH_ASSOCIATED_DOCUMENTS` (parts) |
+| 12 | `PRODUCT_DEFINITION`（装配节点，无几何） |
+| 33 | `PRODUCT_DEFINITION_WITH_ASSOCIATED_DOCUMENTS`（零件） |
 
-Two different definition types for the same idea is the first thing that trips a
-naive reader: a part is `PRODUCT_DEFINITION_WITH_ASSOCIATED_DOCUMENTS('','',#formation,#context,(#doc))`
-and an assembly node is `PRODUCT_DEFINITION('','',#formation,#context)`. Filter
-on `PRODUCT_DEFINITION` alone and you get the 12 assembly nodes and none of the
-33 parts.
+同一概念对应两种不同的定义类型，这是最容易绊倒天真读取者的第一件事：零件是
+`PRODUCT_DEFINITION_WITH_ASSOCIATED_DOCUMENTS('','',#formation,#context,(#doc))`，
+而装配节点是 `PRODUCT_DEFINITION('','',#formation,#context)`。只按
+`PRODUCT_DEFINITION` 过滤，你会得到 12 个装配节点，却一个也拿不到那 33 个零件。
 
-The product chain is:
+产品链是：
 
 ```
 PRODUCT                                          name lives here
@@ -36,210 +35,189 @@ PRODUCT                                          name lives here
                    -> ADVANCED_BREP_SHAPE_REPRESENTATION   the real geometry
 ```
 
-`PRODUCT_DEFINITION_SHAPE` is 124 against 45 `PRODUCT`: the instance-level CDSR
-creates one extra per assembly instance.
+`PRODUCT_DEFINITION_SHAPE` 是 124 个，而 `PRODUCT` 是 45 个：实例级的 CDSR
+为每个装配实例多创建一个。
 
-## Verification against ANSA
+## 对照 ANSA 的验证
 
-Split then re-import each part into ANSA 24.1.2, compared with the source:
+拆分后把每个零件重新导入 ANSA 24.1.2，与源文件对比：
 
-| metric | source STEP | sum of split parts |
+| 指标 | 源 STEP | 拆分零件之和 |
 | ------ | ----------- | ------------------ |
 | `ADVANCED_FACE` | 7 800 | **7 800** |
-| parts imported | 68 (ANSA splits multi-solid products) | 33 files, 1 part each |
-| bbox | -817…583 × -594…594 × -161…47 | every part inside it |
+| 导入的零件数 | 68（ANSA 会拆开多实体产品） | 33 个文件，每个 1 个零件 |
+| bbox | -817…583 × -594…594 × -161…47 | 每个零件都在其内 |
 
-Face count matching exactly is the gate that matters: it proves the closure
-walk did not drop a face and did not duplicate one.
+面数完全一致才是真正要紧的门禁：它证明闭包遍历既没有丢面，也没有重复面。
 
-Runtime: **24 s** for 51 MB, including writing 33 files.
+运行时间：51 MB 文件 **24 s**，含写出 33 个文件。
 
-Three sample parts carried through `process_part.py` unchanged:
+三个样板零件原样走完 `process_part.py`：
 
-| part | solids / faces | verdict | shells | `edge_p50` | `T` |
+| 零件 | 实体数 / 面数 | 判定 | 壳数 | `edge_p50` | `T` |
 | ---- | -------------- | ------- | ------ | ---------- | --- |
-| 73-face bracket | 1 / 73 | `done` | 433 | 4.831 | 2.5 |
-| 174-face panel | 1 / 174 | `done` | 1 036 | 5.006 | 3.0 |
-| 22-face weld nut | 1 / 22 | `hardware` | – | – | area 805 mm², wall 7.5 mm |
+| 73 面支架 | 1 / 73 | `done` | 433 | 4.831 | 2.5 |
+| 174 面面板 | 1 / 174 | `done` | 1 036 | 5.006 | 3.0 |
+| 22 面焊接螺母 | 1 / 22 | `hardware` | – | – | 面积 805 mm²，壁厚 7.5 mm |
 
-The third row is the important one: the splitter classified it `fastener` by
-size, and the pipeline independently reached `hardware` from a measured area of
-805 mm² and a 7.5 mm wall. Two different methods, same answer.
+第三行才是重点：拆分器按尺寸把它归为 `fastener`，而流水线依据实测的
+805 mm² 面积和 7.5 mm 壁厚独立得出 `hardware`。两种不同方法，同一个答案。
 
-## The three entities that break the file
+## 弄坏文件的三个实体
 
-### `VECTOR` - crash
+### `VECTOR` - 崩溃
 
-Arguments are `(name, #direction, magnitude)`. A coordinate rewriter that treats
-every `CARTESIAN_POINT`/`DIRECTION`/`VECTOR` alike reads `#3825` as a number,
-gets nothing, and emits `VECTOR(' ',(0,0,0))`. ANSA then dies with
-`0xC0000005` (`-1073741819`) partway through the import - the progress bar
-reached 42% on the first attempt, so it looks like a geometry problem, not a
-syntax one.
+参数是 `(name, #direction, magnitude)`。某个坐标重写器如果把每个
+`CARTESIAN_POINT`/`DIRECTION`/`VECTOR` 一视同仁地处理，就会把 `#3825` 当成数字来读，
+什么也读不到，于是输出 `VECTOR(' ',(0,0,0))`。随后 ANSA 在导入中途以
+`0xC0000005`（`-1073741819`）崩溃——第一次尝试时进度条走到了 42%，所以它看起来
+像是几何问题，而不是语法问题。
 
-### `SHAPE_REPRESENTATION_RELATIONSHIP` - silent empty import
+### `SHAPE_REPRESENTATION_RELATIONSHIP` - 静默的空导入
 
-It has in-degree 0: the shell rep does not reference it, the BREP rep does not
-reference it, only it references both. A closure walk from the product therefore
-never reaches it, and the exported file looks complete - product name, placement,
-context, units all present. ANSA imports it without a single warning and reports
-**1 part, 0 faces**. The only symptom is the number zero.
+它的入度为 0：壳表示（shell rep）不引用它，BREP 表示也不引用它，只有它同时引用
+两者。因此从产品出发的闭包遍历永远到不了它，而导出的文件看上去是完整的——产品名、
+摆放、上下文、单位全都在。ANSA 导入时连一条警告都不报，却报告
+**1 个零件、0 个面**。唯一的症状就是这个零。
 
-### `APPLICATION_PROTOCOL_DEFINITION` - refused file
+### `APPLICATION_PROTOCOL_DEFINITION` - 被拒的文件
 
-Also in-degree 0, also missed by any closure-based subsetter. It is mandatory in
-`CONFIG_CONTROL_DESIGN`.
+同样是入度 0，同样会被任何基于闭包的裁剪器漏掉。它在
+`CONFIG_CONTROL_DESIGN` 中是必需的。
 
-The general lesson: **in-degree 0 is not the same as unreachable.** Anything that
-only points *at* the geometry (relationships, protocol declarations, approvals)
-has to be added to the keep-set by type, not by reachability.
+普遍的教训是：**入度为 0 不等于不可达。** 任何只是*指向*几何的东西（关系、
+协议声明、审批）都必须按类型加入保留集，而不是按可达性。
 
-## Bounding boxes: three corrections, all of them load-bearing
+## 包围盒：三处修正，每一处都至关重要
 
-### Placement origins are not geometry
+### 摆放原点不是几何
 
-`AXIS2_PLACEMENT_3D` carries an origin point, and it sits wherever the datum was
-defined - not on the part. Measured on a 15 mm weld nut, the raw point cloud
-reached `(0, 0, 0)` and `(280, 532, 69)`:
+`AXIS2_PLACEMENT_3D` 带有一个原点，它坐落在基准定义的位置——而不是在零件上。
+在一个 15 mm 的焊接螺母上实测，原始点云一直延伸到 `(0, 0, 0)` 和 `(280, 532, 69)`：
 
-| part | raw point cloud | placement removed |
+| 零件 | 原始点云 | 去除摆放后 |
 | ---- | --------------- | ----------------- |
-| weld nut A | 783 × 82 × 138 | 14.9 × 12.4 × 15.6 |
-| weld nut B | 8 × 789 × 122 | 14.9 × 15.1 × 8.3 |
-| clip | 501 × 12 × 28 | 19.0 × 12.0 × 19.0 |
+| 焊接螺母 A | 783 × 82 × 138 | 14.9 × 12.4 × 15.6 |
+| 焊接螺母 B | 8 × 789 × 122 | 14.9 × 15.1 × 8.3 |
+| 卡扣 | 501 × 12 × 28 | 19.0 × 12.0 × 19.0 |
 
-The classifier's fastener gate is 60 mm, so a 783 mm box turns a nut into a
-panel and the pipeline pays a full `Skin` attempt on it.
+分类器的紧固件门槛是 60 mm，于是一个 783 mm 的包围盒把一颗螺母变成了面板，
+流水线还要为它付出一次完整的 `Skin` 尝试。
 
-**It is not b-spline control points**, which an earlier version of this note
-claimed. Excluding placement origins alone brings every part to its real size;
-control points stay in the closure and never showed up as an outlier.
+**这不是 b 样条控制点**——本注记的早期版本曾这样断言。仅排除摆放原点就能让
+每个零件回到真实尺寸；控制点留在闭包里，从未表现为离群值。
 
-### A cylinder's diameter is on no vertex
+### 圆柱的直径不在任何顶点上
 
-`VERTEX_POINT` covers the seam plane and nothing else. A round tube measuring
-23.95 × 23.0 × 55.3 mm in ANSA came out as 1.0 × 23.0 × 54.9 from vertices
-alone. Any axis shorter than `2 x modal cylinder radius` is widened to it; the
-same part then reads 23.0 × 23.0 × 54.9.
+`VERTEX_POINT` 只覆盖接缝平面，别的什么也没有。一根在 ANSA 中量得
+23.95 × 23.0 × 55.3 mm 的圆管，仅凭顶点只得到 1.0 × 23.0 × 54.9。任何短于
+`2 x modal cylinder radius` 的轴都会被扩宽到该值；同一个零件随后读作
+23.0 × 23.0 × 54.9。
 
-### Vertex boxes under-report big panels
+### 顶点包围盒会低估大面板
 
-A closed b-spline face with no boundary vertex contributes no points, so a
-1 212 mm door outer measures 1 039 mm. Harmless for classification - 1 039 mm is
-still obviously not a bolt - but do not quote it as the part size.
+没有边界顶点的闭合 b 样条面不贡献任何点，于是一个 1 212 mm 的车门外板量出来只有
+1 039 mm。对分类无害——1 039 mm 显然仍不是螺栓——但不要把它当作零件尺寸来引用。
 
-## The solid name is the best classifier in the file
+## 实体名是文件里最好的分类器
 
-CATIA writes non-Latin names as `\X2\` + four hex digits per character +
-`\X0\` (UTF-16BE). Decoding them turns the design tree into a labelled data
-set - no guessing:
+CATIA 把非拉丁名称写成 `\X2\` + 每个字符四位十六进制 + `\X0\`（UTF-16BE）。
+解码它们就把设计树变成一个带标签的数据集——无需猜测：
 
-Part numbers are masked as `P-A` … `P-F`; they carry no meaning here.
+零件号已脱敏为 `P-A` … `P-F`；它们在这里不携带任何含义。
 
-| raw | decoded | part |
+| 原文 | 解码 | 零件 |
 | --- | ------- | ---- |
-| `welding` | welding | 127 bodies in one cross-member |
+| `welding` | welding | 一个横梁中的 127 个实体 |
 | `6A6180F68F74627F` | 橡胶轴承 | `P-A` |
 | `6A6180F6886C5957` | 橡胶衬套 | `P-B` |
 | `710A63A587BA6BCD` | 焊接螺母 | `S-A` … |
-| `677F` | 板 | every stamping |
+| `677F` | 板 | 每个冲压件 |
 | `570667F1` | 圆柱 | `P-E` |
 
-**This outranks every geometric test**, and the reason is concrete: `P-A` is a
-rubber bushing with a hex flange, and the cylinder-ratio test scored it 61%
-cylindrical and called it a weld run. Rendering it settled the argument in one
-look - a 66 mm hex body with a bore. `P-B` is the same family (橡胶衬套). Both
-had been classified `weld_seam` and would have been dropped from the mesh.
+**它的优先级高于一切几何测试**，理由很具体：`P-A` 是一个带六角法兰的橡胶衬套，
+而圆柱比测试给它打出 61% 的圆柱度，把它叫作焊缝。渲染出来看一眼就一锤定音——
+一个带内孔的 66 mm 六角体。`P-B` 是同一族（橡胶衬套）。两者都曾被归为
+`weld_seam`，本会被从网格中丢掉。
 
-Order of authority: **decoded solid name > product name > body of revolution >
-bounding box**.
+权威顺序：**解码后的实体名 > 产品名 > 回转体 > 包围盒**。
 
-## Weld runs are tubes, and there are far more than meet the eye
+## 焊缝是一条条管子，而且远比看上去多
 
-A tailgate cross-member is one PRODUCT holding **128 solids**: one 646-face
-panel plus 127 bodies that CATIA itself names `welding`. Handed to `Skin` as one
-part the whole thing fails, and the failure is reported against the part, not
-against the 127 tubes.
+一个尾门横梁是一个 PRODUCT，装着 **128 个实体**：一个 646 面的面板，加上 127 个
+CATIA 自己命名为 `welding` 的体。把它作为一个零件交给 `Skin`，整个都会失败，
+而且失败是记在这个零件上的，不是记在那 127 根管子上的。
 
-CATIA expresses the same tube in two ways, and only the first is visible to a
-cylinder counter:
+CATIA 用两种方式表达同一种管子，而圆柱计数器只能看见第一种：
 
-| expression | signature | example |
+| 表达方式 | 特征 | 示例 |
 | ---------- | --------- | ------- |
-| analytic | `CYLINDRICAL_SURFACE` ≥ 40% of the faces, no b-spline, modal radius 1.5-50 mm | 6 faces = 4 cylinders + 2 planes, radii 7.5 / 12.5 mm |
-| b-spline | knot range closes on itself: `12.5663706144 = 4π` or `6.283185307 = 2π` | 4 faces = 2 closed b-splines + 2 planes, `(0, 25)` × `(0, 12.566)` |
+| 解析式 | `CYLINDRICAL_SURFACE` 占面数 ≥ 40%，无 b 样条，众数半径 1.5-50 mm | 6 个面 = 4 个圆柱 + 2 个平面，半径 7.5 / 12.5 mm |
+| b 样条 | 节点区间首尾闭合：`12.5663706144 = 4π` 或 `6.283185307 = 2π` | 4 个面 = 2 个闭合 b 样条 + 2 个平面，`(0, 25)` × `(0, 12.566)` |
 
-The b-spline case is the one that hides. In this model it accounted for
-**127 of the 128 solids** and every one of them passed the cylinder test with a
-score of zero.
+会藏起来的是 b 样条那种。在这个模型里它占了 **128 个实体中的 127 个**，
+而它们每一个都以零分通过了圆柱测试。
 
-The 2π tolerance has to be tight. The *linear* direction of the same surface is
-`(0, 25)`, and `25 / 2π = 3.979` - within 0.5% of 4. A loose "is this a round
-number of turns" test classifies every panel as a weld. `|k - round(k)| < 0.005`
-separates them: `12.566 / 2π = 2.000` passes, `25 / 2π = 3.979` does not.
+2π 的容差必须收紧。同一曲面的*线性*方向是 `(0, 25)`，而 `25 / 2π = 3.979`——
+离 4 只差 0.5%。宽松的“这是不是整数圈”测试会把每一块面板都归成焊缝。
+`|k - round(k)| < 0.005` 能把它们分开：`12.566 / 2π = 2.000` 通过，
+`25 / 2π = 3.979` 不通过。
 
-Radius bounds: below 1.5 mm it is a sheet-metal fillet, not a tube; above 50 mm
-it is a hinge eye.
+半径界限：低于 1.5 mm 是钣金圆角，不是管子；高于 50 mm 是铰链孔眼。
 
-### What the split produces
+### 拆分产出什么
 
-| run | files | sheet | fastener | nonmetal | weld |
+| 运行方式 | 文件数 | sheet | fastener | nonmetal | weld |
 | --- | ----- | ----- | -------- | -------- | ---- |
-| per product, mixed split (default) | 176 | 22 | 5 | 6 | 143 |
-| per product, `--no-split-mixed` | 33 | 22 | 5 | 4 | 2 |
-| per solid, `--split-solids` | 177 | 22 | 5 | 7 | 143 |
+| 按产品，混合拆分（默认） | 176 | 22 | 5 | 6 | 143 |
+| 按产品，`--no-split-mixed` | 33 | 22 | 5 | 4 | 2 |
+| 按实体，`--split-solids` | 177 | 22 | 5 | 7 | 143 |
 
-**The 143 is the number that matters**: 127 bodies named `welding` inside
-`P-C`, 14 inside `P-D`, plus `P-E` and `P-F`. A geometry-only classifier found
-3 of them; the name found 143.
+**143 才是要紧的数字**：127 个名为 `welding` 的体在 `P-C` 里，14 个在 `P-D` 里，
+再加上 `P-E` 和 `P-F`。只靠几何的分类器找到了其中 3 个；靠名字找到了 143 个。
 
-Verified end to end on three of them:
+对其中三个做了端到端验证：
 
-| part | class | `Skin` result |
+| 零件 | 类别 | `Skin` 结果 |
 | ---- | ----- | ------------- |
-| 185 × 8 × 19 flat tube | `weld_seam` | `hardware` after Skin found nothing (area 2 232 mm²) |
-| Ø23 × 55 round tube | `weld_seam` | `skin_failed` (area 6 984 mm², 4 mm wall) |
-| 1 039 mm door outer | `sheet` | `done`, 6 127 shells, `edge_p50` 4.935 |
+| 185 × 8 × 19 扁管 | `weld_seam` | Skin 什么都没找到后转为 `hardware`（面积 2 232 mm²） |
+| Ø23 × 55 圆管 | `weld_seam` | `skin_failed`（面积 6 984 mm²，4 mm 壁厚） |
+| 1 039 mm 车门外板 | `sheet` | `done`，6 127 个壳，`edge_p50` 4.935 |
 
-Every weld body fails `Skin` - which is the whole point of pulling them out.
+每一个焊缝体都过不了 `Skin`——而这正是把它们挑出来的全部意义。
 
-## Assembly transforms
+## 装配变换
 
-79 `ITEM_DEFINED_TRANSFORMATION`, of which **45 are identity and 34 carry a real
-translation**. So the "CATIA already flattened it" assumption is wrong about half
-the time, and skipping the transform leaves parts piled at the origin while
-looking perfectly valid.
+79 个 `ITEM_DEFINED_TRANSFORMATION`，其中 **45 个是单位变换，34 个带有真实的
+平移**。所以“CATIA 已经把它拍平了”这个假设大约有一半时候是错的，而跳过变换
+会让零件全堆在原点，看上去却完全正常。
 
-Direction of the transform, verified against part positions:
-`p_parent = M(item_2) · M(item_1)⁻¹ · p_child`, with item 1 being the placement
-inside the child rep and item 2 the placement inside the parent rep.
+变换的方向，已对照零件位置验证：
+`p_parent = M(item_2) · M(item_1)⁻¹ · p_child`，其中 item 1 是子表示内部的摆放，
+item 2 是父表示内部的摆放。
 
-One product at several instances (`nauo` up to 12 on this model) is exported
-once, from the first instance's transform: the geometry is identical, and
-re-meshing a mirrored copy produces the same shell mesh.
+一个产品出现在多个实例（本模型中 `nauo` 最多到 12）时只导出一次，取第一个实例的
+变换：几何是相同的，而对镜像副本重新划网格会得到同样的壳网格。
 
-## Classification outcome on this model
+## 本模型的分类结果
 
-33 parts with geometry: **5 fastener, 27 sheet, 1 unknown** (an assembly node
-with no vertices).
+33 个带几何的零件：**5 个 fastener、27 个 sheet、1 个 unknown**（一个没有顶点的
+装配节点）。
 
-| part family | bbox (vertex) | class | plausible? |
+| 零件族 | 包围盒（顶点） | 类别 | 合理吗？ |
 | ----------- | ------------- | ----- | ---------- |
-| 5 × small blocky bodies | 15-29 mm | `fastener` | yes - all measured 800-1 700 mm², wall 7-8 mm |
-| 1 × 1 × 23 × 55 shim | 1.0 × 23.0 × 54.9 | `sheet` | yes - 6 faces, 6 817 mm² |
-| 27 × panels | 40-1 170 mm | `sheet` | yes |
+| 5 个 × 小块状体 | 15-29 mm | `fastener` | 合理——实测全在 800-1 700 mm²，壁厚 7-8 mm |
+| 1 个 × 1 × 23 × 55 垫片 | 1.0 × 23.0 × 54.9 | `sheet` | 合理——6 个面，6 817 mm² |
+| 27 个 × 面板 | 40-1 170 mm | `sheet` | 合理 |
 
-No `weld_spot` and no `weld_seam` came out of this file: an AP203 STEP carries
-solid geometry only, and spot welds are an FE concept, not a CAD one. Expect
-weld classes from data that actually models them (seam adhesive as a thin
-extrusion, weld nuggets as small cylinders) and from named parts.
+这个文件里没有出现任何 `weld_spot`，也没有 `weld_seam`：AP203 STEP 只携带实体
+几何，而焊点是 FE 概念，不是 CAD 概念。想得到焊缝类别，要靠真正对其建模的数据
+（缝胶作为薄拉伸体、焊核作为小圆柱）以及带名称的零件。
 
-## What the splitter deliberately does not do
+## 拆分器有意不做的事
 
-- **No surface area.** A kernel is required; guessing it from face count is
-  wrong by 3× on curved panels. Area-based classification stays with
-  `process_part.py`, which has ANSA.
-- **No solid-level splitting.** A product with 128 solids stays one file. The
-  largest part here (`n_solids = 128`, 1 514 faces) is a single door inner.
-- **No de-duplication of instances.** Only the first instance is exported; the
-  CSV records the count in `装配实例`.
+- **不算表面积。** 这需要几何内核；由面数去猜，在曲面面板上会错 3×。
+  基于面积的分类留给拥有 ANSA 的 `process_part.py`。
+- **不按实体拆分。** 含 128 个实体的产品仍是一个文件。这里最大的零件
+  （`n_solids = 128`，1 514 个面）是一个车门内板。
+- **不对实例去重。** 只导出第一个实例；CSV 在 `装配实例` 中记录数量。
