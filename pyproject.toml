@@ -23,7 +23,7 @@ classifiers = [
 dependencies = ["mcp>=1.2.0,<3"]  # Offline compatibility: 1.x and 2.x
 
 [project.optional-dependencies]
-dev = ["build>=1.2,<2", "coverage>=7.10,<8", "ruff>=0.11,<1", "mypy>=1.15,<2", "pip-audit>=2.8,<3", "bandit>=1.8,<2"]
+dev = ["build>=1.2,<2", "coverage>=7.10,<8", "ruff>=0.11,<1", "mypy>=1.15,<3", "pip-audit>=2.8,<3", "bandit>=1.8,<2"]
 
 [project.scripts]
 # `caeweave*` are the branded names; `ansa-mcp*` stay as aliases so existing
