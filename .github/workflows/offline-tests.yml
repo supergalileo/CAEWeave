@@ -131,7 +131,7 @@ jobs:
           /tmp/caeweave-smoke/bin/caeweave-sync-skills --dest /tmp/caeweave-skills
           /tmp/caeweave-smoke/bin/caeweave-sync-skills --check --dest /tmp/caeweave-skills
           /tmp/caeweave-smoke/bin/python -c "import ansa_mcp_server as s; assert s._api_index_path().is_file()"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: distributions
           path: dist/
