@@ -106,7 +106,7 @@ def load(fake_conn, params=None, autorun=False):
     if not autorun:
         ns["_SPOT_AUTORUN"] = False
     with open(os.path.join(SCRIPTS, "spot_build.py"), encoding="utf-8") as fh:
-        exec(compile(fh.read(), "spot_build.py", "exec"), ns)
+        exec(compile(fh.read(), os.path.join(SCRIPTS, "spot_build.py"), "exec"), ns)
     return ns
 
 
@@ -510,3 +510,4 @@ class TestGroupByLayer(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+

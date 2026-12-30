@@ -35,7 +35,7 @@ def load_module(base):
     namespace = {"base": base, "ANSA_MIDSURF_IMPORT_ONLY": True, "__name__": "process_part"}
     sys.path.insert(0, SCRIPTS)
     with open(os.path.join(SCRIPTS, "process_part.py"), encoding="utf-8") as fh:
-        exec(compile(fh.read(), "process_part.py", "exec"), namespace)
+        exec(compile(fh.read(), os.path.join(SCRIPTS, "process_part.py"), "exec"), namespace)
     return namespace
 
 
@@ -198,3 +198,4 @@ class TestP0Gates(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+

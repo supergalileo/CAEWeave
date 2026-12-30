@@ -74,7 +74,8 @@ def load_bodies(params):
         if b.get("verdict") != "bonded":
             continue
         if len(b.get("plates") or []) != 2:
-            continue
+            raise ValueError("Adhesive body marked bonded must specify exactly two plates; "
+                             "multilayer bonds require an explicit per-pair engineering model")
         keep.append(b)
     limit = int(params.get("limit") or 0)
     return keep[:limit] if limit else keep
@@ -576,6 +577,9 @@ def run(params):
     report = {}
     bodies = load_bodies(params)
     report["bodies_in_scope"] = len(bodies)
+    report["bodies_with_extra_nearby_parts"] = sum(bool(b.get("extra_parts")) for b in bodies)
+    if report["bodies_with_extra_nearby_parts"]:
+        print("!! Extra nearby plates are not bonded; review audit extra_parts before delivery")
     report["by_class"] = {c: sum(1 for b in bodies if b.get("adh_class") == c)
                           for c in ("struct", "patch", "foam")}
     print("bodies in scope: %d %s" % (len(bodies), report["by_class"]))
@@ -640,3 +644,4 @@ if globals().get("_ADH_AUTORUN", True):
     RESULT = run(_P)
 else:
     RESULT = None
+

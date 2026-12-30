@@ -23,7 +23,7 @@ pre-processors and solvers; see [Architecture](#architecture) and
 | | |
 |---|---|
 | Version | dated; see [CHANGELOG](CHANGELOG.md) |
-| Tested on | Windows 10, ANSA 24.1.2 (23.0.0+ claimed, unverified per release) |
+| Tested on | Windows 10, ANSA 24 series (24.1.2 tested; other versions unverified) |
 | Size | 22 MCP tools · 13 agent skills · offline test suites |
 | Licence | MIT |
 
@@ -161,8 +161,9 @@ updating, 2 = no ANSA found.
 Installing as a package is also supported (`pip install .`, console scripts
 `caeweave` / `caeweave-doctor`, with `ansa-mcp` / `ansa-mcp-doctor` kept as aliases).
 `uvx --from git+https://github.com/supergalileo/CAEWeave
-caeweave-doctor` works for the doctor; a wheel install does not carry the 6 MB API
-index, so point `ANSA_API_INDEX` at a clone or run `tools/build_api_index.py`.
+caeweave-doctor` works for the doctor. The wheel includes skills, tools and the API index.
+Use `caeweave-sync-skills --dest <agent-skill-folder>` to install skills, then
+`caeweave-sync-skills --check --dest <agent-skill-folder>` to detect drift.
 
 ## The 22 tools
 
@@ -237,7 +238,7 @@ staging name so a rejected run never overwrites a good deck.
 | Casting second pass | 24 | 20 | 4 | — |
 | **Total delivered** | 540 | **402 (74.4%)** | 129 / 9 | 1 742 602 |
 
-Performance (ANSA 23.0.0, GT 710, Win10): launch 12.8 s gui / 4.0 s batch;
+Historical launch measurements (ANSA 23.0.0, GT 710, Win10; current workflows unverified on this release): launch 12.8 s gui / 4.0 s batch;
 64 MB STEP import 46.9 s (11 675 CAD faces, 109 PSHELLs); screenshot 0.9–1.2 s;
 17-part assembly mid-surface + 5 mm mesh 278 s.
 
@@ -276,8 +277,7 @@ CI (`.github/workflows/offline-tests.yml`) runs all of them on Python 3.10 /
   and bushing. Hemming is **not** implemented.
 - **Engineering judgement stays human.** Tools report counts, diffs and
   structural checks; they do not decide whether the result is right.
-- **Version coverage is one release deep.** 24.1.2 is measured; 23.x is claimed,
-  not certified. Re-verify on any other build.
+- **ANSA version scope:** 24 series. Only 24.1.2 has been validated for the current workflows; other versions are unverified.
 
 ## Docs
 
@@ -292,3 +292,4 @@ CI (`.github/workflows/offline-tests.yml`) runs all of them on Python 3.10 /
 | [benchmarks/](benchmarks/) | synthetic mini-BIW offline benchmark and what it can (not) reproduce |
 
 MIT, see [LICENSE](LICENSE).
+

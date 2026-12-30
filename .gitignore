@@ -85,3 +85,10 @@ docs/biw-preprocess-plan.md
 docs/biw-preprocess-prompts.md
 docs/biw-torsion-optimization-plan.md
 docs/biw-torsion-optimization-prompts.md
+
+
+# Development and coverage artifacts
+.coverage*
+.audit-venv/
+.ruff_cache/
+.mypy_cache/

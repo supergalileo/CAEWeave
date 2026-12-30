@@ -1,0 +1,5 @@
+include CHANGELOG.md requirements.txt
+recursive-include skills *
+recursive-include tools *.py *.json
+global-exclude *.pyc *.pyo
+prune build

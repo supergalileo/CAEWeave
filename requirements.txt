@@ -1,1 +1,2 @@
-mcp>=1.2.0  # both 1.x (FastMCP) and 2.x (MCPServer) are supported
+# Runtime dependency range; kept in sync by the packaging contract test.
+mcp>=1.2.0,<3
