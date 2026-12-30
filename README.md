@@ -216,7 +216,7 @@ ANSA 模型 + 求解器输入文件 ─▶ 工程验证（快照 · 文件回读
 | 环境 | 用途 |
 | :--- | :--- |
 | Python | MCP 服务、脚本与离线测试 |
-| Windows + ANSA | 实际前处理与 ANSA API 调用，实测版本为 24.1.2 |
+| Windows + ANSA | 实际前处理与 ANSA API 调用，目标版本为 ANSA 24 系列，实测 24.1.2；其他版本未验证 |
 | OptiStruct | 料厚灵敏度、叠层壳拓扑的实际求解 |
 | 支持 MCP 的客户端（可选） | 自然语言驱动的工具与技能调用 |
 
@@ -336,3 +336,4 @@ ANSA、OptiStruct 等第三方商业软件及其资料受各自授权条款约�
 [GitHub](https://github.com/supergalileo/CAEWeave) · [Issues](https://github.com/supergalileo/CAEWeave/issues)
 
 </div>
+

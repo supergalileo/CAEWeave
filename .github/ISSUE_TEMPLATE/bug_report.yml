@@ -40,7 +40,7 @@ body:
     id: doctor
     attributes:
       label: doctor 输出
-      description: `python ansa_doctor.py --json`
+      description: "`python ansa_doctor.py --json`"
       render: json
 
   - type: textarea
@@ -64,3 +64,4 @@ body:
           required: true
         - label: 已确认不是 USAGE.md 常见问题里列出的情况
           required: false
+
