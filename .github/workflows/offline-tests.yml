@@ -110,7 +110,8 @@ jobs:
         continue-on-error: true
         run: |
           python -m venv /tmp/caeweave-audit-venv
-          /tmp/caeweave-audit-venv/bin/python -m pip install .
+          /tmp/caeweave-audit-venv/bin/python -m pip install --upgrade pip
+          /tmp/caeweave-audit-venv/bin/python -m pip install -r requirements.txt
           pip-audit --path /tmp/caeweave-audit-venv/lib/python3.12/site-packages
       - name: Bandit baseline (advisory)
         continue-on-error: true

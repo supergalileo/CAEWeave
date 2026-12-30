@@ -62,4 +62,4 @@ select = ["E9", "F821", "F823"]
 parallel = true
 patch = ["subprocess"]
 source = ["."]
-omit = ["*/tests/*", "tests/*", "setup.py"]
+omit = ["*/tests/*", "tests/*", "setup.py", "build/*", "dist/*"]
