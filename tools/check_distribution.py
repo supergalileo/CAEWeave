@@ -1,4 +1,5 @@
 """Validate a built wheel against the tracked runtime assets and date version."""
+from email.parser import BytesHeaderParser
 from pathlib import Path
 import re
 import sys
@@ -16,17 +17,22 @@ def main(path):
                     expected = "caeweave_assets/" + file.relative_to(ROOT).as_posix()
                     assert expected in names, expected
         for name in ("ansa_mcp_server.py", "ansa_doctor.py",
+                     "meta_mcp_server.py", "meta_bridge.py", "meta_session.py",
+                     "meta_worker.py", "meta_doctor.py",
                      "caeweave_assets/tools/sync_skills.py",
                      "caeweave_assets/tools/ansa_api_index.json"):
             assert name in names, name
+        entries = wheel.read(next(n for n in names if n.endswith(".dist-info/entry_points.txt"))).decode()
+        assert "caeweave-meta = meta_mcp_server:main" in entries
+        assert "caeweave-meta-doctor = meta_doctor:main" in entries
         meta = next(name for name in names if name.endswith(".dist-info/METADATA"))
-        metadata = wheel.read(meta).decode()
+        metadata = BytesHeaderParser().parsebytes(wheel.read(meta))
         date = re.search(r"当前版本：(\d{4})-(\d{2})-(\d{2})",
                          (ROOT / "CHANGELOG.md").read_text(encoding="utf-8"))
         assert date is not None
         version = ".".join(str(int(group)) for group in date.groups())
-        assert f"Version: {version}\n" in metadata
-        assert "Requires-Dist: mcp<3,>=1.2.0" in metadata
+        assert metadata["Version"] == version
+        assert "mcp<3,>=1.2.0" in metadata.get_all("Requires-Dist", [])
     print("wheel files, API index, version and runtime requirements verified")
 
 

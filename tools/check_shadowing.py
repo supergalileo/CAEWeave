@@ -37,6 +37,11 @@ ANSA_MODULES = {
     "simulation", "utils",
 }
 
+# Only VCS/virtualenv/build caches are skipped.  Local run artifacts under
+# `out/` (including the runtime copy of meta_worker.py that META actually
+# executes) are scanned too, so a clean result is not obtained by excluding
+# the code that ran during live verification.  Virtualenv directories are
+# detected by their `pyvenv.cfg` marker (e.g. out/meta-venv).
 SKIP_DIRS = {".git", ".venv", "venv", "__pycache__", "build", "dist",
              "node_modules", "_driver", "_archive", ".workbuddy"}
 
@@ -172,7 +177,9 @@ def iter_py(paths):
                 yield root_path
             continue
         for dirpath, dirnames, filenames in os.walk(root_path):
-            dirnames[:] = [d for d in dirnames if d not in SKIP_DIRS]
+            dirnames[:] = [d for d in dirnames
+                           if d not in SKIP_DIRS
+                           and not os.path.exists(os.path.join(dirpath, d, "pyvenv.cfg"))]
             for fn in sorted(filenames):
                 if fn.endswith(".py"):
                     yield os.path.join(dirpath, fn)

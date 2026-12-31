@@ -11,7 +11,7 @@
 [![Python](https://img.shields.io/badge/Python-3.10+-3776AB?style=flat-square&logo=python&logoColor=white)](pyproject.toml)
 [![ANSA](https://img.shields.io/badge/ANSA-24.1.2%20tested-087F8C?style=flat-square)](USAGE.md)
 [![OptiStruct](https://img.shields.io/badge/OptiStruct-SOL%20200-355C7D?style=flat-square)](skills/biw-thickness-sensitivity/SKILL.md)
-[![MCP](https://img.shields.io/badge/MCP-22%20tools-604ABD?style=flat-square)](ansa_mcp_server.py)
+[![MCP](https://img.shields.io/badge/MCP-32%20tools-604ABD?style=flat-square)](ansa_mcp_server.py)
 [![License](https://img.shields.io/badge/License-MIT-239A75?style=flat-square)](LICENSE)
 [![Offline tests](https://github.com/supergalileo/CAEWeave/actions/workflows/offline-tests.yml/badge.svg)](https://github.com/supergalileo/CAEWeave/actions/workflows/offline-tests.yml)
 
@@ -23,9 +23,9 @@
 
 ## 项目概览
 
-CAEWeave 将 AI Agent 与 CAE 软件 API、工程脚本及质量检查流程结合，覆盖汽车结构仿真的批量前处理、连接建模、工况生成及刚度优化。
+CAEWeave 将 AI Agent 与 CAE 软件 API、工程脚本及质量检查流程结合，覆盖汽车结构仿真的批量前处理、连接建模、工况生成及刚度优化，并提供 **META 原生 GUI 后处理连接器**（`caeweave-meta`，云图/变形/极值标注/模态振型/真实截图）。
 
-工程师可以通过自然语言调用 ANSA，也可以直接运行确定性的 Python 工作流。模型修改、导出文件和优化结果均可通过相应的检查环节进行验证。
+工程师可以通过自然语言调用 ANSA 与 META，也可以直接运行确定性的 Python 工作流。模型修改、导出文件、后处理截图与优化结果均可通过相应的检查环节进行验证。
 
 **目标**是减少工程师的重复操作，提升建模与分析流程的效率和可复现性，并使失败结果能够被定位和复核。
 
@@ -197,7 +197,7 @@ ANSA 模型 + 求解器输入文件 ─▶ 工程验证（快照 · 文件回读
 
 ## 工具与写操作安全
 
-22 个 MCP 工具分五组：
+ANSA 连接器提供以下五组工具，共 22 个。
 
 | 组 | 工具 |
 | :--- | :--- |
@@ -209,6 +209,15 @@ ANSA 模型 + 求解器输入文件 ─▶ 工程验证（快照 · 文件回读
 
 写操作带 `operation_id` 幂等台账：已成功的操作重试时返回存档结果、不再执行；结果未知（`OUTCOME_UNKNOWN`）时拒绝重试、先回读模型；失败按 `TRANSPORT_FAILED` / `OUTCOME_UNKNOWN` / `SCRIPT_ERROR` 三类处理。每次返回附 `evidence:` 行区分 `transport` / `script` / `model` / `engineering` 四层证据，`engineering` 恒为 `unverified`。
 
+## META 后处理连接器（caeweave-meta）
+
+独立 stdio 服务，驱动本机可见的 **META 原生 GUI**（已验证 24.1.2 和 25.0.0），工程师可随时接管鼠标。10 个工具：`meta_session` / `meta_status` / `meta_open` / `meta_catalog` / `meta_select` / `meta_contour` / `meta_view` / `meta_query` / `meta_animate` / `meta_capture`。
+
+- 首版 P0：OptiStruct OP2 静力/模态；位移（总/分量）/壳 von Mises 云图（`Top and Bottom` / `Top` / `Bottom`，图例、单位、层、平均口径回读）、变形倍率 0×/1×/20×（请求/回读分离，不可读时诚实标 `unverified`）、节点/单元聚焦与适配、极值标注、模态谐波振型 play/pause/stop（起播后采样防串阶）、原生 `Window.save_image` 截图（强制绑定 `model_id`/窗口/工况/结果类型，解码/非空/场景校验 + JSON 边车）。
+- 真实回读 + revision + `operation_id` 幂等台账；旧现场请求返回 `STATE_CHANGED`；云图分量/应力面与查询必须一致，否则 `FIELD_MISMATCH`；关闭 MCP 服务后 META 窗口继续存活。
+- 安装/注册/演示与逐项验收见 [docs/meta-mcp-validation.md](docs/meta-mcp-validation.md)，使用说明见 [USAGE.md](USAGE.md) §11，选工具规则见 [skills/meta-post/SKILL.md](skills/meta-post/SKILL.md)。
+- META 25.0.0 实测：副车架 107 总位移 1.393080 mm @39486、X 分量 0.077460 mm @58236、全壳 Mises 底面 75.054749 MPa @23795（顶面 56.579319 MPa @28725）、66402 对照 51.786430 MPa、模态 108/7 71.11725 Hz 与 109/1 27.608 Hz；30 项交叉核验全过，126/126 输入哈希未变；同一最终代码连续两轮完整 5 场景演示通过（101/101 步、42/42 检查、11/11 截图组，录屏 69.67 s / 71.17 s），故障注入 `rc=1`。ODB 为 P1（当前仅探测，未验收）。
+
 ## 快速开始
 
 ### 环境要求
@@ -217,6 +226,7 @@ ANSA 模型 + 求解器输入文件 ─▶ 工程验证（快照 · 文件回读
 | :--- | :--- |
 | Python | MCP 服务、脚本与离线测试 |
 | Windows + ANSA | 实际前处理与 ANSA API 调用，目标版本为 ANSA 24 系列，实测 24.1.2；其他版本未验证 |
+| Windows + META | OP2 静力与模态后处理，实测 24.1.2 和 25.0.0 |
 | OptiStruct | 料厚灵敏度、叠层壳拓扑的实际求解 |
 | 支持 MCP 的客户端（可选） | 自然语言驱动的工具与技能调用 |
 
@@ -269,6 +279,7 @@ python ansa_doctor.py
 | 工况生成 | [BIW Stiffness Header](skills/biw-stiffness-header/SKILL.md) |
 | 优化 | [Thickness Sensitivity](skills/biw-thickness-sensitivity/SKILL.md) · [Overlay Topology](skills/biw-overlay-topology/SKILL.md) · [Optimization Workflow](skills/biw-optimization-workflow/SKILL.md) · [Reinforcement Patch](skills/biw-reinforcement-patch/SKILL.md) |
 | 报告 | [Stiffness Report](skills/biw-stiffness-report/SKILL.md) |
+| 后处理 | [META Post](skills/meta-post/SKILL.md) · 驱动 META 原生 GUI 的云图/标注/振型/截图（连接器 `caeweave-meta`） |
 
 ## 测试与验证
 
@@ -288,6 +299,11 @@ CAEWeave/
 ├── ansa_ledger.py           # 写操作状态台账
 ├── ansa_checks.py           # 模型快照、差异与检查
 ├── ansa_doctor.py           # 环境诊断
+├── meta_mcp_server.py       # META 后处理 MCP 服务（10 个工具）
+├── meta_session.py          # META 会话生命周期/任务队列/修订号
+├── meta_bridge.py           # 远端控制协议/PNG 校验/窗口截图
+├── meta_worker.py           # 运行在 META 内置 Python 的 worker
+├── meta_doctor.py           # META 环境诊断
 ├── skills/                  # 工程技能、脚本与参考文档
 ├── benchmarks/              # 合成模型与离线基准
 ├── tests/                   # 自动化测试
@@ -336,4 +352,3 @@ ANSA、OptiStruct 等第三方商业软件及其资料受各自授权条款约�
 [GitHub](https://github.com/supergalileo/CAEWeave) · [Issues](https://github.com/supergalileo/CAEWeave/issues)
 
 </div>
-

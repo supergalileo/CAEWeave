@@ -1,12 +1,11 @@
 # 使用文档 · CAEWeave
 
 CAEWeave（智能 CAE 工作流自动化工具集 / AI-Powered CAE Workflow Automation）的操作手册。
-**MCP 服务**负责能动手（22 个工具，即 ANSA 连接器 "ANSA MCP"），**Skill** 负责知道怎么动（十三个领域工作流）。
-两者可以分开用，一起装才是完整链路。
+ANSA 连接器提供 22 个前处理工具，META 连接器提供 10 个后处理工具。两者独立运行，可按需要安装和配置。14 个技能说明了各类工程任务的执行与核查流程。
 
-- 适用：Windows + BETA CAE ANSA（目标 ANSA 24 系列，实测 24.1.2，其他版本未验证）
-- 许可：MIT
-- 内容：`ansa_mcp_server.py`（ANSA 连接器）+ 22 个 MCP 工具 + 13 个 Agent Skill + 一批可离线运行的脚本
+- 前处理使用 Windows 和 ANSA 24 系列，已验证 24.1.2。其他 ANSA 版本需单独验证。
+- 后处理环境、安装和工具见第 11 节。
+- 许可为 MIT。
 
 ---
 
@@ -28,8 +27,9 @@ CAEWeave（智能 CAE 工作流自动化工具集 / AI-Powered CAE Workflow Auto
 | `biw-optimization-workflow` | `plan.json` 冻结工况、G1 选件、G2 出叠层配置、基线与收敛门禁 | FE 建模及求解执行 |
 | `biw-reinforcement-patch` | G0/G2 及密度场 → 独立加强板网格、法向偏置、候选连接点、离散 RBE2 或已标定 CBUSH | 真实工艺与装配空间自动确认 |
 | `biw-stiffness-report` | 前处理及 G0–G2 结构化产物 → 可追溯 HTML 报告 | 原始求解文件解析及工程性能验收 |
+| `meta-post` | 在 META 中查看 OP2 结果、切换工况、查询极值、播放振型并截图 | ODB 验收与强度判定 |
 
-十三个技能各自带 `SKILL.md`（触发词、流程、坑表）和 `scripts/`（工作流辅助脚本），
+14 个技能各自带 `SKILL.md`，部分还提供 `scripts/` 下的辅助脚本。
 细节看技能目录，本文只讲怎么装、怎么验、怎么排错。
 
 ---
@@ -141,7 +141,7 @@ python tools\build_api_index.py
 
 ## 3. 装 Skill
 
-一条命令把十三个技能同步到 agent 的 skill 目录（不指定就用 WorkBuddy 的技能目录）。包安装后使用 `caeweave-sync-skills --dest <agent目录>`，并用 `--check` 检测漂移。clone 方式如下：
+一条命令把 14 个技能同步到 agent 的 skill 目录（不指定就用 WorkBuddy 的技能目录）。包安装后使用 `caeweave-sync-skills --dest <agent目录>`，并用 `--check` 检测漂移。clone 方式如下：
 
 ```bat
 python tools\sync_skills.py              :: 复制 + 清理仓库里已删除的旧文件
@@ -497,3 +497,92 @@ python tools\build_api_index.py --ansa-home "%ANSA_HOME%"
 
 版本号就是日期，以 `CHANGELOG.md` 顶部为准；构建时自动转换成 PEP 440 版本。README / USAGE 不自带版本号，避免三处对不上。
 
+## 11. META 后处理连接器（caeweave-meta）
+
+与 ANSA 连接器并列的独立 stdio MCP 服务，用自然语言驱动本机可见的 **META GUI** 做后处理；同一会话持续运行，工程师可随时接管鼠标。首版 P0 支持 OptiStruct OP2 静力/模态；Abaqus ODB 为 P1（已预留结构，待验收）。
+
+### 11.1 环境与安装
+
+- Windows 交互桌面 + BETA CAE META 完整版（`meta_post64.bat`，已验证 24.1.2 和 25.0.0）+ 可用许可。
+- 外部 Python 3.10+ 且装有 `mcp>=1.2.0,<3`（打包入口同样只需此依赖；Pillow 可选，仅用于增强 PNG 空白校验）。
+- 可通过 `META_POST_HOME` 指定包含 `meta_post64.bat` 的目录。未指定时检查 `META_HOME` 和各盘的常见安装目录。显式指定版本优先，找不到该版本会报错。
+
+在项目根目录用 PowerShell 安装。
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -e .
+.\.venv\Scripts\caeweave-meta-doctor.exe
+```
+
+诊断程序列出安装候选和 WorkBuddy 或 Cursor 的配置。退出码 1 表示需要检查客户端配置，2 表示未找到 META 或 MCP SDK。
+
+### 11.2 配置 MCP 客户端
+
+将 `<venv>` 和 `<META_POST_HOME>` 替换为本机绝对路径。WorkBuddy 用户可将下列服务合入现有的 `mcpServers`。
+
+```json
+{
+  "mcpServers": {
+    "caeweave-meta": {
+      "command": "<venv>/Scripts/caeweave-meta.exe",
+      "args": [],
+      "env": { "META_POST_HOME": "<META_POST_HOME>" }
+    }
+  }
+}
+```
+
+在 Codex 的 `config.toml` 中可使用以下配置。
+
+```toml
+[mcp_servers.caeweave-meta]
+command = "<venv>/Scripts/caeweave-meta.exe"
+args = []
+startup_timeout_sec = 45
+tool_timeout_sec = 180
+
+[mcp_servers.caeweave-meta.env]
+META_POST_HOME = "<META_POST_HOME>"
+```
+
+重新加载客户端，调用 `meta_status` 核对选中的安装路径。Codex 还可运行 `codex mcp get caeweave-meta` 查看注册状态。多个客户端不要同时控制一个 META 会话。
+
+### 11.3 十个工具与最短路径
+
+`meta_session(launch|attach|detach|close)` → `meta_status` → `meta_open(result_path, units="mm,MPa")` → `meta_catalog(cases/steps/frames/fields/parts)` → `meta_select(case_id, mode?)` → `meta_contour(displacement|stress|off, component, position, section, averaging, range)` → `meta_view(orientation/fit/deformation_scale/edges/focus/visibility)` → `meta_query(probe|min|max, entity, annotate)` → `meta_animate(play|pause|stop, speed)` → `meta_capture(viewport|window, name, allow_window_fallback)`。
+
+- 会改现场的调用带 `operation_id`；同 ID 同参重放不重复执行，异参 `ID_CONFLICT`，未确认结果 `OUTCOME_UNKNOWN`。
+- 依赖现场的调用带 `expected_revision`；被手动改工况后返回 `STATE_CHANGED` 与当前现场，先 `meta_status` 再同步。
+- 长操作返回 `running + job_id`，用 `meta_status(job_id=...)` 取最终结果。异步打开文件时，最终返回的 `model_id` 和 `data.nodes` 等字段与同步打开一致。截图异步完成时 `meta_status(job_id)` 仍会完成 PNG 校验、发布、边车与台账收尾。
+- 云图口径：位移=节点三平移分量（`magnitude|x|y|z`）；应力=`Stresses,Von Mises,Top and Bottom`（默认，顶/底两面取较大并记 `layer`）或独立单面标签 `Stresses,Von Mises,Top` / `Bottom`；元素质心、单元间无平均；模态仅显示归一化振型 + 频率（P0）。
+- 查询跟随显示：`meta_query` 默认使用当前云图显示的分量与应力面；显式 `component/section` 与显示不一致返回 `FIELD_MISMATCH`（先切换 `meta_contour`）；`scope=visible` 过滤失败返回 `SCOPE_UNAVAILABLE`，不退回全模型；未传 `model_id` 时解析活动窗口唯一模型，歧义则结构化报错。
+- 变形倍率：返回 `deformation_scale_requested` 与真实回读 `deformation_scale`（+ `source/raw/readback_ok/deformation_display/deformation_state`）；META 变量返回 `Varies` 时 `deformation_scale=null` 且 `evidence.display="unverified"`，不用请求值填充；倍率变化会递增 `revision`。
+- 截图：`target="viewport"` 用 META `Window.save_image` 原生 PNG；显式 `model_id` 时强制绑定目标模型所在窗口并等待其为活动页，写入前后校验模型/工况/模态/结果标签（失配 `CAPTURE_TARGET_MISMATCH`）；校验签名/CRC/解压/尺寸/非空/场景未变，输出 `<out>/meta/captures/<session>/<name>.png` + 同名 `.json`（sha256、`model_id`/`window`/`scene`/`scene_check`、方式、尺寸、校验）；仅 `allow_window_fallback=true` 时降级为绑定窗口截图。
+
+### 11.4 演示、验证与离线测试
+
+```bash
+# 完整 5 场景演示 + 连续录屏（通过真实 MCP stdio，可用打包入口）
+<venv>/Scripts/python.exe <repo>/tools/meta_demo.py --case-root <case>/caseModel/SubFrame/out     --server-exe <venv>/Scripts/caeweave-meta.exe
+# 故障注入：故意让一次截图失败，整体必须 FAIL 且非零退出
+<venv>/Scripts/python.exe <repo>/tools/meta_demo.py --no-video --inject-capture-failure     --server-exe <venv>/Scripts/caeweave-meta.exe
+# 数值交叉核验（PCH 双面应力/位移模长/X 分量 + results_summary + modal_frequencies）
+<venv>/Scripts/python.exe <repo>/tools/meta_crosscheck.py --demo <out>/meta/demo_<stamp>
+# 实机附加验收 A05/A07/A08 + P0 回归 9 项（结束后恢复最终展示姿态）
+<venv>/Scripts/python.exe <repo>/tools/meta_acceptance_live.py
+# 离线测试（合成数据，无 META）
+<venv>/Scripts/python.exe <repo>/tests/test_meta_mcp.py
+<venv>/Scripts/python.exe <repo>/tests/test_meta_rework.py
+```
+
+- 演示脚本只有所有步骤 `ok`、42 项检查通过、11 组 PNG+JSON 独立校验通过、MP4 整片解码且分辨率/时长有效时 `all_passed=true`、`rc=0`；任一失败即 `rc=1`。`run.json` 分别记录 `script_duration_s` 与 `video_duration_s`（视频实际解码时长）。
+- 输出全部在 `<repo>/out/meta/`（已忽略）：`demo_*/`（`run.json`、`numeric_results.json`、11 张 screenshot、`meta_demo_recording.mp4`）、`captures/`、`validation/`、`odb_probe/`。完整 API 实测清单、A01–A10/B01 逐项结果、数值对照表与已知问题见 [docs/meta-mcp-validation.md](docs/meta-mcp-validation.md)。
+
+### 11.5 常见问题
+
+- 启动卡住/端口不监听：先看 `%USERPROFILE%/.beta/META/version_25.0.0/default/gui/META.xml` 是否异常膨胀（曾实测被 META 写成 348 MB 导致启动内存暴涨）；备份该目录后让 META 重建默认配置。
+- `META_NOT_FOUND` / `LICENSE_UNAVAILABLE`：核对 `META_POST_HOME`、`%LOCALAPPDATA%` 许可与启动日志 `out/meta/_runtime/<sid>/logs/meta_gui_stdout.log`。
+- 端口只应监听 `127.0.0.1`；`meta_status` 返回 `listen_scope`。
+- 不要用两个控制进程并发连同一 META 监听端口（META 单控制流）；顺序使用即可。
+- 模态切换时保留静力现场：`meta_open` 会自动新建第二个 3D 窗口；跨窗口操作会自动激活目标窗口与模型。

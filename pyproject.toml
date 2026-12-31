@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "caeweave"
 dynamic = ["version"]
-description = "AI-powered CAE workflow automation toolkit for automotive structural simulation: an MCP connector for BETA CAE ANSA plus agent skills for pre-processing, joints and analysis setup."
+description = "AI-powered CAE workflow automation toolkit for automotive structural simulation: MCP connectors for BETA CAE ANSA (pre-processing) and META (post-processing) plus agent skills."
 readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "MIT" }
@@ -34,6 +34,10 @@ caeweave-sync-skills = "caeweave_assets.tools.sync_skills:main"
 ansa-mcp = "ansa_mcp_server:main"
 ansa-mcp-doctor = "ansa_doctor:main"
 
+# Lightweight META post-processing connector (separate stdio server).
+caeweave-meta = "meta_mcp_server:main"
+caeweave-meta-doctor = "meta_doctor:main"
+
 [project.urls]
 Homepage = "https://github.com/supergalileo/CAEWeave"
 Source = "https://github.com/supergalileo/CAEWeave"
@@ -42,7 +46,8 @@ Changelog = "https://github.com/supergalileo/CAEWeave/blob/main/CHANGELOG.md"
 [tool.setuptools]
 # The server is a set of top-level modules, not a package: keep the import
 # paths in the MCP config identical whether it runs from a clone or a wheel.
-py-modules = ["ansa_mcp_server", "ansa_iap", "ansa_ledger", "ansa_checks", "ansa_doctor"]
+py-modules = ["ansa_mcp_server", "ansa_iap", "ansa_ledger", "ansa_checks", "ansa_doctor",
+              "meta_mcp_server", "meta_bridge", "meta_session", "meta_worker", "meta_doctor"]
 
 packages = ["caeweave_assets", "caeweave_assets.skills", "caeweave_assets.tools"]
 package-dir = { "caeweave_assets" = "caeweave_assets", "caeweave_assets.skills" = "skills", "caeweave_assets.tools" = "tools" }

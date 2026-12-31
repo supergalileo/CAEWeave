@@ -14,24 +14,24 @@ skills an AI agent can call: describe the task, the agent picks an MCP tool or r
 skill script, and the result is **verified** (read the deck back, diff a snapshot, pass
 the deck gates) instead of just reported as "done".
 
-The execution platform today is **BETA CAE ANSA**, over its official **Inter ANSA
-Protocol (IAP)** — scripts run inside the ANSA process against the real database, not
-menu-clicking RPA. The layering ("connectors + skills") leaves room for other
-pre-processors and solvers; see [Architecture](#architecture) and
-[Roadmap](#roadmap--planned).
+The ANSA connector runs scripts through the official Inter ANSA Protocol (IAP).
+The independent [META connector](docs/meta-mcp-validation.md) opens OptiStruct
+OP2 results in the native GUI for displacement and stress contours, numerical
+queries, modal playback and verified viewport captures. See [USAGE §11](USAGE.md)
+for client configuration. Abaqus ODB validation is pending.
 
 | | |
 |---|---|
 | Version | dated; see [CHANGELOG](CHANGELOG.md) |
-| Tested on | Windows 10, ANSA 24 series (24.1.2 tested; other versions unverified) |
-| Size | 22 MCP tools · 13 agent skills · offline test suites |
+| Tested on | Windows, ANSA 24.1.2, META 24.1.2 and 25.0.0 |
+| Size | 22 ANSA tools · 10 META tools · 14 agent skills · offline test suites |
 | Licence | MIT |
 
 ## What it does
 
 | # | Capability | Status | What it actually is |
 |---|---|---|---|
-| 1 | **AI ↔ CAE integration** | shipped (ANSA) | 22 MCP tools + 13 agent skills; the agent calls a tool, the tool runs real Python inside ANSA |
+| 1 | **AI ↔ CAE integration** | shipped (ANSA and META) | Two independent MCP services expose 32 tools across 14 skills. |
 | 2 | **Pre-processing automation** | shipped | STEP assembly split & classification, mid-surfacing (with a second rescue pass), shell meshing driven by `.ansa_mpar` / `.ansa_qual`, bolts (2×RBE2 + CBAR), seam welds (4 representations), spot welds (ACM, per layer 2T/3T/4T/5T), adhesive (thickness = shell gap), rubber bushings (CBUSH) |
 | 3 | **Workflow automation** | shipped | directory batch with `_progress.jsonl` resume, chunking, parallel workers, four delivery tables + quality gates, failed parts kept out of the delivery folder |
 | 4 | **Model QC & verification** | shipped | `snapshot` / `diff` / `verify`, exported `.nas` read back and checked, connection deck gates, idempotent write ledger that separates "the API returned" from "the model changed" |
@@ -66,7 +66,8 @@ AI agent (WorkBuddy / Claude Code / Cursor / Codex)
 │  Connector layer   ANSA MCP  ← the first connector       │
 │                    ansa_mcp_server.py · 22 tools · ledger│
 │                    ansa_iap.py (IAP wire protocol)        │
-│  Skill layer       13 agent skills: SKILL.md + scripts   │
+│                    meta_mcp_server.py · 10 tools        │
+│  Skill layer       14 agent skills and helper scripts    │
 │                    six run on decks, no ANSA             │
 │  Verification      ansa_checks (snapshot/diff/verify)    │
 │                    deck gates + read-back in each skill  │
@@ -165,7 +166,7 @@ caeweave-doctor` works for the doctor. The wheel includes skills, tools and the 
 Use `caeweave-sync-skills --dest <agent-skill-folder>` to install skills, then
 `caeweave-sync-skills --check --dest <agent-skill-folder>` to detect drift.
 
-## The 22 tools
+## The 22 ANSA tools
 
 | Group | Tools |
 |---|---|
@@ -178,7 +179,14 @@ Use `caeweave-sync-skills --dest <agent-skill-folder>` to install skills, then
 | GUI | `ansa_screenshot` `ansa_gui_state` `ansa_gui_menu` |
 | Docs | `ansa_api_search` |
 
-## The 13 skills
+## The 10 META tools
+
+Run `caeweave-meta-doctor` to check the local installation. Register `caeweave-meta`
+as a separate stdio service. Use `meta_session` and `meta_status` to manage a session,
+`meta_open`, `meta_catalog` and `meta_select` to load and select results, and
+`meta_contour`, `meta_view`, `meta_query`, `meta_animate` and `meta_capture` to inspect them.
+
+## The 14 skills
 
 | Skill | Input → output |
 |---|---|
@@ -195,9 +203,9 @@ Use `caeweave-sync-skills --dest <agent-skill-folder>` to install skills, then
 | `biw-optimization-workflow` | orchestration only: one `plan.json` freezes the baseline convention, G1 picks parts by ΔK%/kg, G2 emits the overlay config, and the gates refuse a mismatched baseline or an unconverged layout (no solver, no FE parsing) |
 | `biw-reinforcement-patch` | frozen G0/G2 and density iteration → independent, offset, full-thickness shell patch, element mapping and joint-site inventory; reviewed RBE2 or calibrated PBUSH/CBUSH research deck |
 | `biw-stiffness-report` | four pre-processing delivery tables + optimisation outputs → one traceable self-contained HTML report (pre-processing coverage, gates, G0 baseline, G1 sensitivity, G2 topology, provenance); missing inputs are marked `not_provided`, never zero-filled (no ANSA) |
+| `meta-post` | OP2 results → interactive contours, probes, animations and screenshots in META |
 
-Each skill ships `SKILL.md` (triggers, workflow, pitfalls) and `scripts/` you can
-`exec` directly — the MCP server is optional for them.
+Each skill has a `SKILL.md` file. Many also include standalone scripts.
 
 ## Evidence, not claims
 
@@ -260,7 +268,8 @@ The skill suites are offline too and are discovered automatically by
 `tools/run_offline_tests.py` (bushing and bolt logic, spot weld, adhesive, seam
 weld, meshing, and the BIW deck/report skills).
 CI (`.github/workflows/offline-tests.yml`) runs all of them on Python 3.10 /
-3.11 / 3.13 (mcp 1.x), Python 3.11 (mcp 2.x), plus a Windows 3.11 job.
+3.11 / 3.12 / 3.13 (mcp 1.x) and 3.11 (mcp 2.x) on Linux. Windows jobs cover
+Python 3.11 (mcp 1.x) and 3.12 (mcp 2.x).
 
 ## Known limits
 
@@ -292,4 +301,3 @@ CI (`.github/workflows/offline-tests.yml`) runs all of them on Python 3.10 /
 | [benchmarks/](benchmarks/) | synthetic mini-BIW offline benchmark and what it can (not) reproduce |
 
 MIT, see [LICENSE](LICENSE).
-

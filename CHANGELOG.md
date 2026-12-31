@@ -16,6 +16,33 @@ README / USAGE 不再各自写版本号，改动到这里就同步。
 - 补充离线 CI 矩阵、构建与安装验收、代码检查和安全审计；新增社区协作文件。实机验证事项仍保留在 HANDOFF 中。
 - 胶接构建器拒绝非双板 bonded 输入，报告额外邻近板件，避免不受支持的连接被无提示跳过。
 
+### 新增：META 原生 GUI 后处理连接器（caeweave-meta，P0）
+
+- 新增独立 stdio MCP 服务 `meta_mcp_server.py` + `meta_session.py` + `meta_bridge.py` + `meta_worker.py` + `meta_doctor.py`，10 个工具：`meta_session/status/open/catalog/select/contour/view/query/animate/capture`；打包入口 `caeweave-meta` / `caeweave-meta-doctor`，新增技能 `skills/meta-post/`。
+- 官方 META 远端控制（`script execute` + 请求/响应文件原子交换）驱动可见 GUI；Job Object 宿主内通过 Explorer 外包装脚本启动，服务退出后 META 窗口仍存活；stdin 固定 DEVNULL 避免 MCP 管道句柄阻塞 META。
+- 实测 META 25.0.0：OP2 静力/模态读取与按 label 变体状态切换、`grstyle scalarfringe enable` 云图（图例/单位/层/平均口径回读）、`<mid>:disp scale` 变形倍率（0/1/20 回读 `CUR_DEF_SCALE_FACTOR`）、相机 `view set` 聚焦、节点/单元标注、模态 `states lock current + animation forward/off` 谐波振型播放/暂停/继续/停止、`Window.save_image` 原生截图（解码/非空/场景校验 + sidecar sha256 + 窗口降级）。
+- 数值交叉核验 24 项全过：107 总位移 1.393080354 mm @39486（PCH 1.393080）、全壳 Mises 75.054749 MPa @23795 bottom（75.054742）、66402 对照 51.786430 MPa、108/7 71.117249 Hz、109/1 27.608000 Hz；输入 `delivery_sha256.json` 126/126 哈希一致；离线 `tests/test_meta_mcp.py` 40 checks 全过（分段回执、超时/断连、迟到响应、截图假成功/黑白/截断、台账重放冲突、`STATE_CHANGED`、修订指纹）。
+- 打包入口连续两次完整 5 场景演示（第二次 32/32 检查、11 张 2490×1114 原生截图、86 s 录屏）；实机附加验收 A05/A07/A08 与外部 attach/detach 通过；ODB 完成 P0 探测（11 个 `abaqusodb2meta` 转换器、有效/失败样例均未读入模型，P1 待验收）。详见 `docs/meta-mcp-validation.md`。
+- 现场排障：META 25.0.0 用户配置 `~/.beta/META/version_25.0.0/default/gui/META.xml` 被写成 348 MB 导致启动内存暴涨不监听，已备份到 `~/.beta/META/backup_corrupt_20261230/` 并重建默认配置；台账容量上调到 4096 以容纳多次演示的幂等记录。
+
+### 整改：按独立验收报告完成 P0 复验（同日第二轮）
+
+- **P0-1 修复查询/聚焦崩溃**：`meta_worker.py` 统一别名 `mconst/mutils`，补回被裁剪的 `_elem_coords/_node_coords/_make_annotation`；`meta_query` 无 `model_id` 自动解析活动窗口唯一模型，歧义返回结构化 `FIELD_MISSING`。
+- **P0-2 截图强制绑定**：`meta_capture(model_id)` 等待目标模型窗口成为活动页，按该窗口对象 `save_image`，写入前后核对模型/窗口/工况/模态/结果标签；`CAPTURE_TARGET_MISMATCH` 拒绝错场；边车记录 `scene_check`。
+- **P0-3 云图与查询一致**：查询默认跟随当前显示标量标签的分量/应力面；不一致报 `FIELD_MISMATCH`；应力支持 `Top/Bottom/Top and Bottom` 独立标签并按面读取；`scope=visible` 异常返回 `SCOPE_UNAVAILABLE` 不退回全模型。
+- **P0-4 动画防串阶**：`play` 先 `animation off + unlock all`，重选基态 resultset 并核对后再 lock/forward；服务端起播后 4 次采样，漂移即停止复位并报 `ANIMATION_DRIFT`；`stop` 校验恢复基态 id。
+- **P0-5 倍率证据诚实化**：拆出 `deformation_scale_requested / deformation_scale / source / raw / readback_ok / deformation_display / deformation_state`；不可读时 `null + unverified`，不再用请求值回填；场景签名纳入请求倍率使 revision 递增。
+- **P0-6/P0-7 验收脚本重做**：任何失败步骤/检查/产物/异常均判整体 FAIL（`rc=1`）；独立校验 11 组 PNG+JSON 绑定与 MP4 整片解码/时长/分辨率；录屏时长与脚本时长分开记录。同一最终代码连续两轮通过：`demo_20261230_230501`（101 步/42 检查/11 产物，MP4 69.67 s）、`demo_20261230_230922`（同，71.17 s）；注入失败 `demo_20261230_230707` 正确 FAIL（rc=1）。
+- **P0-8 异步截图收尾与检查项复核**：`meta_status(job_id)` 对完成截图执行校验/发布/边车/台账并缓存；`check_shadowing.py` 取消 `out` 排除（302 files/0 hit，仅跳过虚拟环境/缓存）；`test_no_abs_paths.py` 显式断言需求书记录豁免；新增 `tests/test_meta_rework.py` 31 checks，全仓 48 套件全过。
+- **数值复核（30 项全过）**：PCH 独立解析 68,164 壳双面 Mises：顶面峰值 56.579319 MPa @28725（PCH 56.579311）、底面 75.054749 @23795（75.054742）、66402 顶/底 35.567528/51.786430、107 X 分量 0.077460393 @58236；126/126 输入哈希未变；实机附加验收（含 P0 回归 9 项）全过。
+- **订正**：本日初版条目中“86 s 录屏”为脚本运行时间（实际视频 56 s），且 `demo_20261230_220155` 的 `LEDGER_ERROR` 步骤曾被漏判；该批结论作废，以本轮整改与复验结果为准。
+
+### META 24.1.2 兼容性复核（2026-12-31）
+
+- 修正 Windows 盘符根目录搜索，优先使用用户指定的安装目录。启动超时后保留未确认归属的 META 进程。
+- 修正 OP2 异步打开后模型编号和节点统计的返回层级。轮询完成后记录操作结果，重复查询或重放同一操作无需重新加载。演示脚本使用 `--no-video` 时跳过桌面录制。
+- META 24.1.2 实机完成副车架 5 个场景，101 步、42 项检查、11 组截图和 30 项独立数值核对全部通过。
+
 ## 2026-12-29
 
 ### 技能文档中文化

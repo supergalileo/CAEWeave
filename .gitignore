@@ -5,6 +5,8 @@ benchmarks/out/
 *.log
 .ansa_mcp_state.json
 .ansa_mcp_ledger.json
+.meta_mcp_state.json
+.meta_mcp_ledger.json
 
 # ANSA API 索引（约 6 MB）。仓库里已 force-add 一份 23.1.1 的，方便开箱可用；
 # 本机重建后要不要提交按需决定，别让它悄悄混进别的提交。
