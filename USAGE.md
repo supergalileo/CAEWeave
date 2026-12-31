@@ -4,7 +4,7 @@ CAEWeave（智能 CAE 工作流自动化工具集 / AI-Powered CAE Workflow Auto
 **MCP 服务**负责能动手（22 个工具，即 ANSA 连接器 "ANSA MCP"），**Skill** 负责知道怎么动（十三个领域工作流）。
 两者可以分开用，一起装才是完整链路。
 
-- 适用：Windows + BETA CAE ANSA（实测 24.1.2，23.x 需自行复核）
+- 适用：Windows + BETA CAE ANSA（目标 ANSA 24 系列，实测 24.1.2，其他版本未验证）
 - 许可：MIT
 - 内容：`ansa_mcp_server.py`（ANSA 连接器）+ 22 个 MCP 工具 + 13 个 Agent Skill + 一批可离线运行的脚本
 
@@ -73,7 +73,7 @@ python -m venv .venv
 pip install -r requirements.txt
 ```
 
-`requirements.txt` 只有一条：`mcp>=1.2.0`。
+`requirements.txt` 只有运行依赖：`mcp>=1.2.0,<3`；开发与 CI 使用 `pip install ".[dev]"`。
 国内网络装不上时加镜像：`-i https://mirrors.aliyun.com/pypi/simple --trusted-host mirrors.aliyun.com`。
 
 ### 2.2 写 MCP 配置
@@ -130,8 +130,7 @@ caeweave                           # 启动 stdio 服务（= ansa-mcp）
 uvx --from git+https://github.com/supergalileo/CAEWeave caeweave-doctor
 ```
 
-包安装只带 Python 模块，**不带 6 MB 的 API 索引**（`tools/ansa_api_index.json`），
-所以 `ansa_api_search` 会没有数据。用环境变量指回 clone 里的那份，或重建：
+包安装包含 Python 模块、技能、辅助工具和 API 索引。索引可通过环境变量覆盖或从仓库重建：
 
 ```bash
 set ANSA_API_INDEX=<repo>\tools\ansa_api_index.json
@@ -142,7 +141,7 @@ python tools\build_api_index.py
 
 ## 3. 装 Skill
 
-一条命令把十三个技能同步到 agent 的 skill 目录（不指定就用 WorkBuddy 的技能目录）：
+一条命令把十三个技能同步到 agent 的 skill 目录（不指定就用 WorkBuddy 的技能目录）。包安装后使用 `caeweave-sync-skills --dest <agent目录>`，并用 `--check` 检测漂移。clone 方式如下：
 
 ```bat
 python tools\sync_skills.py              :: 复制 + 清理仓库里已删除的旧文件
@@ -496,4 +495,5 @@ python tools\build_api_index.py --ansa-home "%ANSA_HOME%"
 
 ## 10. 版本与变更
 
-版本号就是日期，以 `CHANGELOG.md` 顶部一节为准。README / USAGE 不自带版本号，避免三处对不上。
+版本号就是日期，以 `CHANGELOG.md` 顶部为准；构建时自动转换成 PEP 440 版本。README / USAGE 不自带版本号，避免三处对不上。
+

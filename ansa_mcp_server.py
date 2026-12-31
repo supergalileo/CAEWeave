@@ -62,7 +62,7 @@ except ModuleNotFoundError:
     except ModuleNotFoundError as _mcp_error:
         raise SystemExit(
             "No usable MCP SDK: %s\n"
-            "Install either series:  pip install 'mcp>=1.2.0'  (1.x or 2.x)\n"
+            "Install either series:  pip install 'mcp>=1.2.0,<3'  (1.x or 2.x)\n"
             % _mcp_error) from _mcp_error
 
 from ansa_iap import IapClient, IapError, IapOutcomeUnknown, connect_with_retry
@@ -93,7 +93,7 @@ LOG_DIR = SERVER_DIR / "logs"
 _PF = (os.environ.get("ProgramFiles")
        or os.environ.get("ProgramW6432")
        or (os.environ.get("SystemDrive", "") + "/Program Files"))
-DEFAULT_ANSA_HOME = Path(_PF) / "BETA_CAE_Systems" / "ansa_v23.0.0"
+DEFAULT_ANSA_HOME = Path(_PF) / "BETA_CAE_Systems" / "ansa_v24.1.2"
 BAT_NAMES = ("ansa64.bat", "ansa.bat")
 
 
@@ -2482,6 +2482,7 @@ def _api_index_path() -> Path | None:
         return Path(env)
     candidates = [
         SERVER_DIR / "tools" / "ansa_api_index.json",        # shipped with the repo
+        SERVER_DIR / "caeweave_assets" / "tools" / "ansa_api_index.json",  # wheel
         SERVER_DIR.parent / "tools" / "ansa_api_index.json",
         Path.home() / "AppData/Roaming/Python/Python311/site-packages/tools/ansa_api_index.json",
         Path.home() / "AppData/Roaming/Python/Python310/site-packages/tools/ansa_api_index.json",
@@ -2501,3 +2502,4 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
+

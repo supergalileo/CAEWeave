@@ -10,11 +10,11 @@ name: offline tests
 on:
   push:
     branches: [main]
-    paths-ignore:
-      - "docs/**"
-      - "**/*.md"
   pull_request:
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   offline:
@@ -33,6 +33,9 @@ jobs:
             python-version: "3.11"
             mcp: "1.30.0"
           - os: ubuntu-latest
+            python-version: "3.12"
+            mcp: "1.30.0"
+          - os: ubuntu-latest
             python-version: "3.13"
             mcp: "1.30.0"
           - os: ubuntu-latest
@@ -41,6 +44,9 @@ jobs:
           - os: windows-latest
             python-version: "3.11"
             mcp: "1.30.0"
+          - os: windows-latest
+            python-version: "3.12"
+            mcp: "2"
     steps:
       - uses: actions/checkout@v4
 
@@ -85,3 +91,47 @@ jobs:
           print("doctor: no_ansa as expected")
           PY
           rm -f .ci_doctor.json .ci_none.json
+
+
+  package-and-quality:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install ".[dev]"
+      - name: Ruff syntax and undefined names
+        run: ruff check ansa_*.py caeweave_assets tools
+      - name: type-check baseline (advisory)
+        continue-on-error: true
+        run: mypy --follow-imports=silent --ignore-missing-imports ansa_checks.py ansa_ledger.py
+      - name: dependency vulnerability audit (advisory)
+        continue-on-error: true
+        run: |
+          python -m venv /tmp/caeweave-audit-venv
+          /tmp/caeweave-audit-venv/bin/python -m pip install --upgrade pip
+          /tmp/caeweave-audit-venv/bin/python -m pip install -r requirements.txt
+          pip-audit --path /tmp/caeweave-audit-venv/lib/python3.12/site-packages
+      - name: Bandit baseline (advisory)
+        continue-on-error: true
+        run: bandit -r ansa_mcp_server.py ansa_iap.py ansa_ledger.py ansa_checks.py ansa_doctor.py tools -ll
+      - name: coverage of offline suites
+        run: |
+          coverage run tools/run_offline_tests.py
+          coverage combine
+          coverage report
+      - name: build sdist and wheel, install outside checkout
+        run: |
+          python -m build
+          python tools/check_distribution.py dist/*.whl
+          python -m venv --system-site-packages /tmp/caeweave-smoke
+          /tmp/caeweave-smoke/bin/python -m pip install --no-deps --force-reinstall dist/*.whl
+          cd /tmp
+          /tmp/caeweave-smoke/bin/caeweave-sync-skills --dest /tmp/caeweave-skills
+          /tmp/caeweave-smoke/bin/caeweave-sync-skills --check --dest /tmp/caeweave-skills
+          /tmp/caeweave-smoke/bin/python -c "import ansa_mcp_server as s; assert s._api_index_path().is_file()"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: distributions
+          path: dist/

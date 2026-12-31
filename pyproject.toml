@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "caeweave"
-version = "2026.12.29"
+dynamic = ["version"]
 description = "AI-powered CAE workflow automation toolkit for automotive structural simulation: an MCP connector for BETA CAE ANSA plus agent skills for pre-processing, joints and analysis setup."
 readme = "README.md"
 requires-python = ">=3.10"
@@ -13,19 +13,24 @@ authors = [{ name = "supergalileo" }]
 keywords = ["CAE", "pre-processing", "workflow-automation", "AI-agent", "MCP",
             "ANSA", "FEA", "Nastran", "OptiStruct", "body-in-white"]
 classifiers = [
-    "Environment :: Win32 (MS Windows)",
+    "Operating System :: Microsoft :: Windows",
+    "Operating System :: POSIX :: Linux",
     "Intended Audience :: Manufacturing",
     "License :: OSI Approved :: MIT License",
     "Programming Language :: Python :: 3",
     "Topic :: Scientific/Engineering",
 ]
-dependencies = ["mcp>=1.2.0"]  # 1.x FastMCP and 2.x MCPServer both work
+dependencies = ["mcp>=1.2.0,<3"]  # Offline compatibility: 1.x and 2.x
+
+[project.optional-dependencies]
+dev = ["build>=1.2,<2", "coverage>=7.10,<8", "ruff>=0.11,<1", "mypy>=1.15,<2", "pip-audit>=2.8,<3", "bandit>=1.8,<2"]
 
 [project.scripts]
 # `caeweave*` are the branded names; `ansa-mcp*` stay as aliases so existing
 # installs and scripts keep working (the MCP server is the ANSA connector).
 caeweave = "ansa_mcp_server:main"
 caeweave-doctor = "ansa_doctor:main"
+caeweave-sync-skills = "caeweave_assets.tools.sync_skills:main"
 ansa-mcp = "ansa_mcp_server:main"
 ansa-mcp-doctor = "ansa_doctor:main"
 
@@ -39,5 +44,22 @@ Changelog = "https://github.com/supergalileo/CAEWeave/blob/main/CHANGELOG.md"
 # paths in the MCP config identical whether it runs from a clone or a wheel.
 py-modules = ["ansa_mcp_server", "ansa_iap", "ansa_ledger", "ansa_checks", "ansa_doctor"]
 
+packages = ["caeweave_assets", "caeweave_assets.skills", "caeweave_assets.tools"]
+package-dir = { "caeweave_assets" = "caeweave_assets", "caeweave_assets.skills" = "skills", "caeweave_assets.tools" = "tools" }
+include-package-data = true
+
 [tool.setuptools.package-data]
-# Nothing to carry: the ANSA API index stays in the repo (see USAGE.md §9)
+"caeweave_assets.skills" = ["**/*"]
+"caeweave_assets.tools" = ["*.json"]
+
+[tool.setuptools.exclude-package-data]
+"*" = ["**/__pycache__/*", "**/*.pyc", "**/*.pyo"]
+
+[tool.ruff.lint]
+select = ["E9", "F821", "F823"]
+
+[tool.coverage.run]
+parallel = true
+patch = ["subprocess"]
+source = ["."]
+omit = ["*/tests/*", "tests/*", "setup.py", "build/*", "dist/*"]

@@ -13,7 +13,7 @@ body:
     id: doctor
     attributes:
       label: doctor 输出（必填）
-      description: `python ansa_doctor.py --json`
+      description: "`python ansa_doctor.py --json`"
       render: json
     validations:
       required: true
@@ -51,3 +51,4 @@ body:
       description: 客户端里看到的报错原文、或 `ansa_status` 的返回
     validations:
       required: true
+

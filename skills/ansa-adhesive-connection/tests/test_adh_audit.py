@@ -124,6 +124,18 @@ def load_build(base=None):
     return ns
 
 
+class TestBondInput(unittest.TestCase):
+    def test_bonded_three_plate_input_rejected(self):
+        ns = load_build()
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "audit.json")
+            with open(path, "w", encoding="utf-8") as fh:
+                json.dump({"bodies": [{"verdict": "bonded", "plates": [
+                    {"part": "P1"}, {"part": "P2"}, {"part": "P3"}]}]}, fh)
+            with self.assertRaisesRegex(ValueError, "exactly two plates"):
+                ns["load_bodies"]({"audit_json": path})
+
+
 class TestCollapseSelection(unittest.TestCase):
     """The rule that decides which bonds get a forced thickness."""
 
@@ -175,3 +187,4 @@ class TestBrickThickness(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+

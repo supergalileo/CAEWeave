@@ -1,2 +1,10 @@
-# Preserve PDF bytes and keep binary documents out of text diffs.
+# Normalize text on checkout and keep solver decks out of language statistics.
+* text=auto
+*.py text eol=lf
+*.md text eol=lf
+*.toml text eol=lf
+*.yml text eol=lf
+*.nas text eol=lf linguist-detectable=false
+*.fem text eol=lf linguist-detectable=false
 *.pdf binary
+*.png binary

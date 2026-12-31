@@ -19,7 +19,7 @@
 | 12-09 补 | 体积门（`volume_geom.py` / `volume_check.py` / `make_summary.py --geom`）、`--target` 目标尺寸参数、连接侧四处修复；本机 `~/.workbuddy/skills/` 的三个 skill 已整体换成仓库 HEAD，**别再用绝对路径 exec 旧副本**（见 §7） |
 | 12-10 补 | 第七个技能 `biw-thickness-sensitivity` 继承进仓库并修掉 11 个缺陷（最狠的是把模型整段抄进 bulk → `#2452`，以及"每侧两个加载点"时扭矩算一半）。class5 静力 13 s / DSA 18 s / K=45 239 N·m/deg（dK/dt 与有限差分差 1.2 %）；Model3 34.5 min / K=10 111 N·m/deg / Top5 +5.38 %。新增 `tests/test_build_deck.py`（当时 63 checks，现 78），`test_no_abs_paths` 改为先剥 URL |
 | 12-12 补 | `supergalileo/biw-skills` 并入：第八个技能 `biw-stiffness-header`（VTD-DS-071 扭转/弯曲/模态三工况，`scan_rbe2.py` + `build_cases.py`）。并入时**同类 bug 又中了一次**：`line[:8]` 取 `BEGIN BULK` 得 `"BEGIN BU"`，跟 `"BEGIN"` 比永远不等，带工况段的模型会被当裸 bulk → 新 deck 两份 `BEGIN BULK`。另补撞号检测（同号 `SPC1` 在 Nastran 是并集不报错）、死代码、RBE2 计数。新增 `skills/biw-stiffness-header/tests/test_build_cases.py`（72 checks） |
-| 12-12 补（晚三） | 第十个技能 `biw-optimization-workflow`：只做编排（G0 基线 → G1 候选件 → G2 叠层 config），`plan.json` 钉住扭矩/座点/测量点/单位/K0 与 git 版本；门禁：DSA 的 k0 与 G0 差 >1% 停、候选件为空停、G2 未收敛则报告禁止写「刚度提升」。kg 预算原样传给 overlay，体积分数由 overlay 自己折算（它才知道面积与密度）。29 checks；G2→G3 未端到端验证 |
+| 12-12 补（晚三） | 第十个技能 `biw-optimization-workflow`：只做编排（G0 基线 → G1 候选件 → G2 叠层 config），`plan.json` 钉住扭矩/座点/测量点/单位/K0 与 git 版本；门禁：DSA 的 k0 与 G0 差 >1% 停、候选件为空停、G2 未收敛则报告禁止写「刚度提升」。kg 预算原样传给 overlay，体积分数由 overlay 自己折算（它才知道面积与密度）。29 checks；当日 G2→G3 未验证。12-26 已完成 Class 5 离散 RBE2 / CBUSH 集成求解验证，Model3 与整车仍未验证 |
 | 12-12 补（晚二） | `biw-thickness-sensitivity` 三个 P0：①多工况刚度约束从单一 `constraints.lower` 改为 `lower_by_case.<LABEL>`（KTOR N·m/deg 与 KBEND N/mm 共用一个下界必然失效），缺工况直接报错；②多工况 + `objective=stiffness` 直接拒绝（`DESOBJ` 只能一个，其余工况不会进 `.sens`）；③`response_sign` 显式定符号，删掉「90% 为负就整体取正」的统计翻转（会把真实负灵敏度洗成正的），`.sens` 块长度/响应名对不上一律失败，不再按量级猜。④`run_optistruct` 清理并校验 `.out/.0.sens/.slk` 三件套（只删前两个时，旧 `.slk` 会让排序对着上一次的响应名）。测试 63→78 checks |
 | 12-12 补（晚） | 第九个技能 `biw-overlay-topology`（叠层壳拓扑优化）：候选钣金件复制一层、**共用原节点**、新单元号、按材料分 PSHELL（T0=0），体积分数约束下最小化柔度。Model3 实算：407 303 设计单元 / 13.83 m² / 79.2 kg 全保留，体积分数 0.1 → 7.9 kg；datacheck 8 583 608 DOF 与基线一致（证明无新节点）。卡片坑：自由格式 9 字段上限、DTPL 每卡 ≤6 PID 且 PID 不能续行、`MEMBSIZ` 走 `+` 续行、新编号要避开 CHEXA。新增 `test_overlay.py`（32 checks） |
 | 12-13~12-19 补 | 第十一个技能 `biw-stiffness-report`（四张交付表 + 优化产物 → 单文件 HTML，不依赖 ANSA）；12-14 修编排层 G2 门禁死锁与口径核对；12-17 overlay 完整优化链路首次跑通（76 min 47 s、6 轮收敛，K 6978→6981 N·m/deg）；12-19 文档口径统一到 11 个技能、`pyproject` 版本同步 |
@@ -117,7 +117,7 @@ tools/                 build_api_index.py（API 索引）、switch_ansa.py（切
 
 ## 4. 这个仓库的约定（改动时必须遵守）
 
-1. **版本号就是日期**，只写在 `CHANGELOG.md` 顶部；README/USAGE 不自带版本号。
+1. **版本号就是日期**，只写在 `CHANGELOG.md` 顶部；构建时自动派生 PEP 440 版本。README/USAGE 不自带版本号。
 2. **每次改动同步文档**：行为变了 → `CHANGELOG.md`；命令变了 → `USAGE.md`；接口/参数变了 → `README.md` + 对应 `SKILL.md`。文档里不写易失效的行号，引用用章节名。
 3. **小步提交**，一个逻辑一件事，中文 commit，附「为什么」。推送前跑第 2 节的离线测试。
 3b. **改了 `skills/` 就同步安装副本**：`python tools/sync_skills.py`（pre-push 钩子已装，推送时自动跑；`--check` 可随时核）。安装副本落后于仓库的代价见第 7 节。
@@ -126,7 +126,7 @@ tools/                 build_api_index.py（API 索引）、switch_ansa.py（切
 6. **导出物才是交付物**：`.nas` 必须能通过 `nas_checks.py`；材料表没有该件号就拒跑，不回退导入占位值；失败产物进 `_failed/`，绝不出现在交付路径。
 7. **mcp 1.x 与 2.x 都要能跑**：服务端用 `try FastMCP / except MCPServer` 双导入；测试里访问协议字段用 `field(obj, camel, snake)`（v2 全改蛇形）。
 8. **技能脚本的兄弟模块**通过 `sibling(name, params)` 按绝对路径加载；`scripts_dir()` 的优先级是「显式参数 → 环境变量 → `__file__` → 从 cwd 向上找仓库 → `~/.workbuddy/skills`」。不要改成依赖 `sys.path`。
-9. **不要给仓库套中间层目录**（曾经套过 `MCPandSKILL/`，导致 GitHub 首页 README 消失，已回退）。分发用 `git archive`。
+9. **不要给仓库套中间层目录**（曾经套过 `MCPandSKILL/`，导致 GitHub 首页 README 消失，已回退）。源码可用 `git archive` 分发，包安装使用 wheel；保持原有顶层模块入口。
 10. **连接件不属于中面管线**：`split_step.py` 按族分文件夹（`02_fastener` / `03_weld_seam` / `04_weld_spot` / `05_glass` / `06_nonmetal` / `07_adhesive` / `08_bolt` / `09_bushing` / `10_unknown` / `11_solid`），**只有 `01_sheet` 进 `parallel_batch` / `process_folder`**。判定用名称优先、几何兜底，`test_split_classes.py` 锁住词序。实体网格件（铸件/锻件）只按名称进 `11_solid`——包围盒分不出深拉盒与铸件，真正的墙厚判定在 `process_part.py` 的 `not_sheet_metal`。
 11. **不写机器相关的绝对路径**：文档/示例用占位符（`<case>` / `<out>` / `<repo>` / `<盘>:\...`）或仓库相对路径；真路径由参数或环境变量传入。代码里需要候选安装目录时，用「盘符 × 模板」生成（`ansa_doctor.INSTALL_TEMPLATES`、`parallel_batch._ANSA_TEMPLATES`），不要写具体盘符的 `Program Files\...`。`tests/test_no_abs_paths.py` 扫描活文档，`CHANGELOG.md` 作为历史记录豁免。
 
@@ -137,10 +137,10 @@ tools/                 build_api_index.py（API 索引）、switch_ansa.py（切
 | ANSA 侧 `SetEntityCardValues(MAT1, {E,NU,RHO,Name,G})` | 只在 fake base 上测过；真实 ANSA 的字段名需第一次实跑确认（看 `log["material_binding"]`） |
 | mcp 2.x | CI 全绿（含 stdio 契约），但没有在真人客户端里跑过 |
 | 540 件基线 | 文档推导值，本机没有源模型；`test_baseline.py` 只验证基线与门禁，不复跑网格 |
-| ANSA 23.x | 声明支持，仅在 24.1.2 上实测 |
-| 焊点 ACM 的层数与元素数 | 24.1.2 上实测（2T 1 砖 / 3T 2 砖 / 4T 3 砖）；23.x 未跑 |
+| ANSA 24 系列 | 当前工作流实测 24.1.2；其他小版本及 23.x / 25.x 未验证 |
+| 焊点 ACM 的层数与元素数 | 24.1.2 上实测（2T 1 砖 / 3T 2 砖 / 4T 3 砖）；其他版本未验证 |
 | 焊点 5T | 全量里只有 9 个，样本外推，未单独验 |
-| 胶接只接两块板 | 是 ANSA 的限制（第三串连通性被静默丢弃），不是我们的取舍；3 层以上要按对建，未实现 |
+| 胶接只接两块板 | 是 ANSA 的限制（第三串连通性被静默丢弃），不是我们的取舍；3 层以上要按对建，未实现；构建器拒绝显式超过两板的 bonded 输入，并报告额外邻近板 |
 | 胶厚的 0.3 mm 强制 | 只在 24.1.2 上跑过；`SpecifyGap` 是 session 级默认值，同会话第二次设会覆盖 |
 | 胶型三分 | 是**按几何实测**分的（FOAM / 窄长条 / 胶块），库里没有类型标注；玻璃胶无法识别 |
 | 缝焊的连接侧车 | 采集代码已加，`SeamLine_Type` 是否满足「容器 part id == 连接 id」**未实测**；规则不成立时 `conn_map.with_fe == 0` 并打印 `!!` |
@@ -191,7 +191,7 @@ tools/                 build_api_index.py（API 索引）、switch_ansa.py（切
    点焊（`ansa-spot-weld`）与胶粘（`ansa-adhesive-connection`）已于 2026-12-05 完成。
 2. **胶接的失效表示**：现在只有 adhesive 刚度砖；要做胶层失效得换 COHESIVE / CELAS，接口同源未验证。
 3. **`benchmarks/`**：最小合成样例已建（`benchmarks/fixtures/mini_biw.nas` + 两个离线卡生成阶段）；把 540 件数据变成可复现子集仍卡在「哪些模型能脱敏出仓库」。
-4. **版本矩阵**：23.0.0 / 24.1.2 / 25.x 各跑一次 smoke（ping + `ansa_status` + 小网格），做成表格而不是口头声明。
+4. **版本验证**：当前目标为 24 系列，实测 24.1.2；其他版本未验证。后续若有条件，再扩展 smoke（ping + `ansa_status` + 小网格）。
 5. **网页侧**（API 做不了，需管理员）：About 描述仍是单技能文案、topics 为空、Discussions 未开。
 6. **`biw-overlay-topology` 后续**（按评审清单）：多材料质量预算（`DRESP1 MASS`，需先在
    2020 上验卡片）、多预算（1/2/3/4 kg）批量优化与方案对比报告、真实加强板 + 点焊连接
@@ -288,3 +288,4 @@ tools/                 build_api_index.py（API 索引）、switch_ansa.py（切
 3. 跑第 2 节全部命令 + `python ansa_doctor.py`。
 4. 同步 `README.md` / `USAGE.md` / 相关 `SKILL.md`。
 5. 小步提交 → 推送 → 看 CI 五个 job 是否全绿。
+
