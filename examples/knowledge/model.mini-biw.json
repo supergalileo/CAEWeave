@@ -1,0 +1,54 @@
+{
+  "kind": "model",
+  "id": "model-mini-biw",
+  "revision": 1,
+  "scope": "public",
+  "title": "mini BIW 合成卡片生成测试模型",
+  "keywords": [
+    "白车身",
+    "BIW",
+    "扭转",
+    "弯曲",
+    "模态",
+    "灵敏度",
+    "离线测试"
+  ],
+  "entry": {
+    "root": "repo",
+    "path": "benchmarks/fixtures/mini_biw.nas"
+  },
+  "includes": [],
+  "units_confirmed": null,
+  "card_counts": {
+    "CQUAD4": 2,
+    "PSHELL": 2,
+    "MAT1": 2,
+    "RBE2": 4
+  },
+  "related_files": [
+    {
+      "root": "repo",
+      "path": "benchmarks/configs/header.json"
+    },
+    {
+      "root": "repo",
+      "path": "benchmarks/configs/dsa.json"
+    },
+    {
+      "root": "repo",
+      "path": "benchmarks/README.md"
+    }
+  ],
+  "related_skills": [
+    "biw-stiffness-header",
+    "biw-thickness-sensitivity"
+  ],
+  "intended_use": "离线生成工况和灵敏度卡片，检查生成文件的结构",
+  "limitations": [
+    "纯合成测试夹具",
+    "未验证实际可求解性",
+    "不提供任何真实刚度或灵敏度结果"
+  ],
+  "external_sharing": true,
+  "format": "nas"
+}

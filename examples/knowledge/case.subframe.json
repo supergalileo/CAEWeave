@@ -1,0 +1,95 @@
+{
+  "kind": "case",
+  "id": "case-subframe-torsion-showcase",
+  "revision": 1,
+  "scope": "public",
+  "title": "副车架四点加载扭转刚度与网格修复复验",
+  "keywords": [
+    "副车架",
+    "subframe",
+    "扭转刚度",
+    "RBE2",
+    "单元质量"
+  ],
+  "question": "在刚性接口假设下，怎样核对扭转刚度与求解质量？",
+  "model": {
+    "id": null,
+    "revision": null,
+    "entry_file_sha256": null,
+    "availability": "公开资料只有摘要，未登记原始求解文件",
+    "mesh_target_mm": 5,
+    "final_shells": 66214,
+    "material": {
+      "E_MPa": 210000,
+      "nu": 0.3,
+      "rho_t_per_mm3": 7.85e-9
+    },
+    "joints": "六自由度刚性 RBE2 焊缝和刚性孔环，无外部对偶结构及预紧"
+  },
+  "diagnosis": {
+    "symptom": "初次求解出现两处不可接受的单元质量错误",
+    "cause": "焊缝插入产生狭长三角形",
+    "action": "在新输入文件中局部合并受限短自由边，保留单元质量检查并复算",
+    "source": "retrospective"
+  },
+  "runs": [
+    {
+      "id": "showcase-final",
+      "preprocessor": "ANSA 24.1.2",
+      "solver": "Altair OptiStruct 2020",
+      "analysis": "线性静力扭转",
+      "supports": "四处安装孔全约束",
+      "load_points": [
+        "LOAD_L1",
+        "LOAD_L2",
+        "LOAD_R1",
+        "LOAD_R2"
+      ],
+      "force_z_N": [
+        500,
+        500,
+        -500,
+        -500
+      ],
+      "torque_Nm": 760,
+      "measurement": "分别取左右两侧各两个加载点的 Z 向位移均值，用两侧均值之差和力臂计算转角",
+      "lever_arm_mm": 760,
+      "result": {
+        "quantity": "扭转刚度",
+        "value": 51424.064905582774,
+        "unit": "N·m/deg",
+        "source": "summary",
+        "json_pointer": "/result/K_Nm_per_deg"
+      },
+      "verification": {
+        "solver_completed": true,
+        "quality_errors": 0,
+        "quality_warnings": 21,
+        "engineering_acceptance": null,
+        "source": "summary"
+      }
+    }
+  ],
+  "limitations": [
+    "模型版本和完整依赖未登记，不能仅凭公开摘要复算",
+    "安装柔度、测点或连接表示变化时需重新核对基线",
+    "本记录未验证局部强度、疲劳或试验相关性"
+  ],
+  "sources": {
+    "summary": {
+      "root": "repo",
+      "path": "showcase/subframe-torsion/data/summary.json"
+    },
+    "description": {
+      "root": "repo",
+      "path": "showcase/subframe-torsion/README.md",
+      "section": "数据口径"
+    },
+    "retrospective": {
+      "root": "repo",
+      "path": "docs/class5-retrospective-2026-12-26.md",
+      "section": "已确认的缺陷及处理"
+    }
+  },
+  "external_sharing": true
+}

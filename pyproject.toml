@@ -23,6 +23,8 @@ classifiers = [
 dependencies = ["mcp>=1.2.0,<3"]  # Offline compatibility: 1.x and 2.x
 
 [project.optional-dependencies]
+knowledge = ["pypdfium2>=5,<6", "numpy>=1.24,<3"]
+materials = ["pypdfium2>=5,<6", "numpy>=1.24,<3", "Pillow>=10", "rapidocr-onnxruntime==1.4.4", "opencv-python>=4.8,<5"]
 dev = ["build>=1.2,<2", "coverage>=7.10,<8", "ruff>=0.11,<1", "mypy>=1.15,<2", "pip-audit>=2.8,<3", "bandit>=1.8,<2"]
 
 [project.scripts]
@@ -31,6 +33,8 @@ dev = ["build>=1.2,<2", "coverage>=7.10,<8", "ruff>=0.11,<1", "mypy>=1.15,<2", "
 caeweave = "ansa_mcp_server:main"
 caeweave-doctor = "ansa_doctor:main"
 caeweave-sync-skills = "caeweave_assets.tools.sync_skills:main"
+caeweave-kb = "caeweave_kb.__main__:main"
+caeweave-kb-mcp = "kb_mcp_server:main"
 ansa-mcp = "ansa_mcp_server:main"
 ansa-mcp-doctor = "ansa_doctor:main"
 
@@ -47,13 +51,15 @@ Changelog = "https://github.com/supergalileo/CAEWeave/blob/main/CHANGELOG.md"
 # The server is a set of top-level modules, not a package: keep the import
 # paths in the MCP config identical whether it runs from a clone or a wheel.
 py-modules = ["ansa_mcp_server", "ansa_iap", "ansa_ledger", "ansa_checks", "ansa_doctor",
-              "meta_mcp_server", "meta_bridge", "meta_session", "meta_worker", "meta_doctor"]
+              "meta_mcp_server", "meta_bridge", "meta_session", "meta_worker", "meta_doctor",
+              "kb_mcp_server"]
 
-packages = ["caeweave_assets", "caeweave_assets.skills", "caeweave_assets.tools"]
+packages = ["caeweave_assets", "caeweave_assets.skills", "caeweave_assets.tools", "caeweave_kb"]
 package-dir = { "caeweave_assets" = "caeweave_assets", "caeweave_assets.skills" = "skills", "caeweave_assets.tools" = "tools" }
 include-package-data = true
 
 [tool.setuptools.package-data]
+"caeweave_kb" = ["material_view.html", "material_reviews.html", "ocr_view.html", "ocr_shelf.html", "detail_view.html"]
 "caeweave_assets.skills" = ["**/*"]
 "caeweave_assets.tools" = ["*.json"]
 

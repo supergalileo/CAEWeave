@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' file:; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>材料参数库 · CAEWeave</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#172c41;background:#f3f6f9;font:14px/1.55 "Segoe UI","Microsoft YaHei",sans-serif}
+header{height:66px;background:#122b41;color:white;display:flex;align-items:center;justify-content:space-between;padding:0 3vw}
+.brand,.tools,.bar,.head,.caps,.end,.filter{display:flex;align-items:center;gap:12px}.brand{font-size:17px}.brand b{font-size:20px;letter-spacing:-.5px}.brand span{border-left:1px solid #547084;padding-left:16px}
+.topstats{color:#cadddf;font-size:13px}.topstats:before{content:"";display:inline-block;height:7px;width:7px;background:#5ed4b1;border-radius:50%;margin-right:9px}
+main{display:grid;grid-template-columns:310px minmax(0,1fr);height:calc(100vh - 66px);max-width:1840px;margin:auto}
+aside{display:flex;min-height:0;flex-direction:column;background:#fff;border-right:1px solid #dbe3e9;padding:24px 17px 0}
+input,select,button,a{font:inherit;border-radius:7px;color:inherit}button,a{cursor:pointer}
+input,select{outline:none;width:100%;border:1px solid #cbd6de;background:#fff;padding:9px 11px}
+input:focus,select:focus,button:focus-visible,a:focus-visible{outline:2px solid #148875;outline-offset:1px}
+button,a{text-decoration:none;background:white;border:1px solid #d6dfe5;padding:6px 12px;white-space:nowrap}
+button:hover,a:hover{color:#056a61;border-color:#65b8ac}
+h1,h2,h3,p{margin:0}h1{font-size:30px;line-height:1.35;overflow-wrap:anywhere}h2{font-size:16px;font-weight:600;overflow-wrap:anywhere}
+p,small,.muted{color:#617385}label{font-weight:600}.short{display:flex;gap:5px;margin:10px 0 16px}.short button{font:12px Consolas,monospace;padding:4px 7px;color:#296659;background:#f3faf8;border:1px solid #d7eae6}
+#q{margin-top:9px;padding-left:34px;background:linear-gradient(45deg,transparent 42%,#76909d 42% 64%,transparent 64%) no-repeat 21px 24px/6px 6px}
+.search{position:relative}.search:before{content:"";position:absolute;left:13px;top:22px;width:9px;height:9px;border:2px solid #76909d;border-radius:50%}
+#hint{margin:20px 4px 9px;font-size:12px;color:#617385}.list{overflow:auto;flex:1;scrollbar-width:thin;padding-bottom:20px}
+.item{width:100%;text-align:left;display:flex;align-items:center;gap:8px;justify-content:space-between;border:0;padding:12px 10px;white-space:normal;overflow-wrap:anywhere;background:transparent}
+.item small{white-space:nowrap;font-size:12px}.item.on{background:#def3ed;color:#095e54;box-shadow:inset 3px 0 #118976;font-weight:600}.item:hover{background:#edf7f6}
+section{min-width:0;overflow:auto;padding:25px clamp(18px,3vw,54px) 50px}.bar,.head,.end,.filter{justify-content:space-between}
+.bar,.head,.filter,.tools{flex-wrap:wrap}.eyebrow{font-size:13px;color:#107c70;font-weight:600;margin-bottom:7px}
+#source{font-size:13px;margin-top:7px}.primary{color:white;background:#086f65;border-color:#086f65;padding:9px 16px}.primary:hover{background:#085a52;color:#fff}
+.note{font-size:13px;border-left:3px solid #d5a338;background:#fff9e9;color:#765124;margin:18px 0;padding:11px 14px}
+.filter{gap:12px;margin-bottom:14px}.filter input[type=search]{width:min(100%,300px)}.filter label{display:flex;align-items:center;white-space:nowrap;font-weight:400;font-size:13px}.filter label input{width:16px;height:16px;accent-color:#0a7566;margin-right:8px}
+article{background:white;border:1px solid #dce4ea;border-radius:12px;margin-bottom:16px;box-shadow:0 2px 5px #15324804;overflow:hidden}
+.head{padding:17px 20px 12px;gap:8px}.head h2{flex:1;min-width:180px}.code{background:#e5f4f1;color:#096c60;font-size:13px;padding:3px 9px;border-radius:5px;font-weight:600}
+.part{padding:0 20px 17px}.scroll{overflow-x:auto;border:1px solid #d9e2e9;border-radius:7px}table{border-collapse:collapse;width:100%;text-align:center;font-variant-numeric:tabular-nums}
+td{padding:9px 13px;white-space:nowrap;border:1px solid #e1e8ee;border-top:0;border-left:0}tr:last-child td{border-bottom:0}td:last-child{border-right:0}
+tr.label{background:#eef3f7;color:#40546a;font-size:13px}tr.data{font-family:Consolas,"Microsoft YaHei",monospace}
+td.flag{background:#fff0c7;color:#855510;text-decoration:underline dotted #bb841e;text-underline-offset:4px}
+td.cont{background:repeating-linear-gradient(135deg,#f3f6f9,#f3f6f9 4px,white 4px,white 8px)}.end{font-size:12px;color:#637686;gap:8px;margin-top:11px;flex-wrap:wrap}
+.end a{color:#107567;border:0;padding:0}.end a:hover{text-decoration:underline}.end button{padding:4px 9px}
+details{margin-top:12px;background:#f5f8fa;border:1px solid #dce5ec;border-radius:7px}summary{padding:9px 12px;cursor:pointer;color:#186c63;font-size:13px}
+img{display:block;max-width:100%;margin:auto}details a{display:block;border:0;border-radius:0;padding:9px}
+.empty{padding:36px;background:white;border:1px dashed #bdcdd6;border-radius:10px;text-align:center}footer{font-size:12px;color:#677c8d;line-height:1.9;padding-top:5px}
+@media(max-width:820px){header{height:58px}.topstats{display:none}main{display:block;height:auto}aside{padding:14px 16px 8px;border-right:0;border-bottom:1px solid #dbe3e9}.short{margin:8px 0}#hint{margin:8px 4px}.list{max-height:144px;flex:auto}.item{padding:8px}.brand{font-size:15px}section{padding:16px}h1{font-size:24px}.head,.part{padding-left:12px;padding-right:12px}.head h2{font-size:15px}.tools{gap:7px}}
+</style></head>
+<body>
+<header><div class="brand"><svg width="33" height="33" viewBox="0 0 36 36" aria-hidden="true"><path fill="#69ddc0" d="M18 2 35 11 18 20 1 11Z"/><path fill="none" stroke="#69ddc0" stroke-width="3" d="m2 18 16 9 16-9"/><path fill="none" stroke="#fff" stroke-width="3" d="m2 25 16 9 16-9"/></svg><b>CAEWeave</b><span>材料参数库</span></div><div class="topstats" id="stats"></div></header>
+<main><aside>
+<label for="q">查找材料</label><div class="search"><input id="q" type="search" placeholder="输入牌号、别名或材料名称" autocomplete="off"></div>
+<div class="short" id="quick"></div>
+<select id="category" aria-label="材料分类"></select>
+<div id="hint"></div><div class="list" id="list"></div>
+</aside>
+<section id="panel"><div class="bar"><div><div class="eyebrow" id="family"></div><h1 id="name"></h1><p id="source"></p></div><a class="primary" id="pdf" target="_blank" rel="noopener">打开手册 ↗</a></div>
+<div class="note">表格由图片识别生成，尚未逐项人工核验。黄色标记表示需重点核对，斜线表示合并单元格的延续。使用前请核对原表、单位与试验条件。
+<div class="tools" id="reviews" style="display:none;margin-top:8px"><span id="count"></span><a href="逐格复核记录.html">逐格复核记录</a><a href="待确认清单.html">待确认清单</a></div></div>
+<div class="filter"><b id="total"></b><div class="tools"><input type="search" id="model" aria-label="筛选表格" placeholder="在当前材料中查表号、模型或表头"><label><input type="checkbox" id="flagged">仅看含待核项的表</label></div></div>
+<div id="cards"></div>
+<footer>V0.6 · 仅在本机查询 · 表格保留原有单位和列序，未做单位换算。<br>点击原表图片可查看大图。页码为 PDF 页序，封面计为第 1 页。</footer>
+</section></main>
+<script id="db" type="application/json">/*DATA*/</script>
+<script>
+'use strict';
+const data=JSON.parse(document.getElementById('db').textContent);
+const $=id=>document.getElementById(id);
+const node=(tag,text,cls)=>{const n=document.createElement(tag);if(text!=null)n.textContent=text;if(cls)n.className=cls;return n};
+const norm=x=>x.normalize("NFKC").toLowerCase().replace(/[\s_‐‑‒–—−-]+/g,'');
+const warn=c=>['uncertain','conflict','unresolved'].includes(c[1]);
+const kinds={agree:'两种识别一致',ocr:'OCR 识别',symbol:'表头字形匹配',uncertain:'待核对',conflict:'两种识别不一致',blank:'空白',merged:'合并单元格延续',reviewed:'已对照原图',unresolved:'原图存疑，详见待确认清单'};
+if(data.stats.reviews){
+ const {corrected=0,confirmed=0,unresolved=0}=data.stats.reviews;
+ $('count').textContent='本批对照原图 '+(corrected+confirmed+unresolved)+' 格 · 修改 '+corrected+' · 一致 '+confirmed+' · 待确认 '+unresolved;
+ $('reviews').style.display='flex';
+}
+const all=[...data.grades,{name:'第 1 章通用参考表',page:0,end:57,chapter:'模型与单位换算',aliases:['单位换算','参考表']}];
+for(const g of all)g.tables=data.tables.filter(t=>t.grade_page===g.page);
+$('stats').textContent='本地库　'+data.stats.grades+' 个材料条目　/　'+data.stats.tables.toLocaleString('en-US')+' 张表';
+$('category').append(new Option('全部分类',''));
+for(const c of new Set(all.map(g=>g.chapter)))$('category').append(new Option(c,c));
+let active, matches=[];
+const pageLink=n=>data.pdf+'#page='+n;
+function show(g){
+ active=g;$('panel').scrollTop=0;$('model').value='';$('flagged').checked=false;
+ document.querySelectorAll('.item').forEach(b=>{b.classList.toggle('on',b.dataset.page===String(g.page));b.setAttribute('aria-pressed',b.classList.contains('on'))});
+ $('name').textContent=g.name;$('family').textContent=g.chapter;
+ const p=g.page||29;$('source').textContent='《'+data.book+'》 · PDF 第 '+p+(g.end>p?'–'+g.end:'')+' 页';
+ $('pdf').href=pageLink(p); render();
+}
+function search(){
+ const q=norm($('q').value),cat=$('category').value;
+ const rank=g=>g.aliases.includes(q)?0:g.aliases.some(a=>a.startsWith(q))?1:2;
+ matches=all.filter(g=>(!cat||cat===g.chapter)&&(!q||norm(g.name).includes(q)||g.aliases.some(a=>a.includes(q))));
+ if(q)matches.sort((a,b)=>rank(a)-rank(b));
+ $('list').replaceChildren();$('hint').textContent=matches.filter(g=>g.page).length+' 个材料条目'+(matches.some(g=>!g.page)?' · 1 组通用表':'');
+ for(const g of matches){
+  const b=node('button',null,'item');b.dataset.page=g.page;
+  b.append(node('span',g.name),node('small',g.tables.length?g.tables.length+' 表':'查正文'));
+  b.onclick=()=>show(g);$('list').append(b);
+ }
+ $('list').scrollTop=0;
+ if(matches.length){show(q?matches[0]:matches.find(g=>g.page===150)||matches[0]);}
+ else{active=null;$('name').textContent='未找到材料';$('family').textContent='';$('source').textContent='请检查牌号，或切换到全部分类。';$('pdf').href=data.pdf;render()}
+}
+function render(){
+ const area=$('cards');area.replaceChildren();
+ const q=norm($('model').value), flagged=$('flagged').checked;
+ if(!active){$('total').textContent='0 张表';return}
+ const tables=active.tables.filter(t=>(!q||norm('表'+t.code+' '+t.title).includes(q)||t.parts.some(p=>p.cells.flat().some(c=>norm(c[0]).includes(q))))&&(!flagged||t.parts.some(p=>p.cells.flat().some(warn))));
+ $('total').textContent='参数表  '+tables.length+' / '+active.tables.length;
+ if(!tables.length)area.append(node('div',active.tables.length?'未找到匹配表格，请调整筛选条件。':'本条目没有独立编号表。请打开手册查看正文、公式或引用。','empty'));
+ for(const t of tables){
+  const card=node('article'),h=node('div',null,'head');h.append(node('span','表 '+t.code,'code'),node('h2',t.title));card.append(h);
+  for(const [i,p] of t.parts.entries()){
+   const box=node('div',null,'part'),scroll=node('div',null,'scroll'),table=node('table');
+   const cols=Math.max(...p.cells.map(r=>r.length));
+   for(const row of p.cells){
+    const tr=node('tr',null,row.some(c=>c[1]==='agree'||/^[+−-]?(?:\d|\.\d)/.test(c[0]))?'data':'label');
+    for(const c of row){
+     const td=node('td',c[0],warn(c)?'flag':c[1]==='merged'?'cont':'');td.title=kinds[c[1]]||'';
+     if(row.length===1)td.colSpan=cols;
+     tr.append(td)
+    }
+    table.append(tr)
+   }
+   scroll.append(table);box.append(scroll);
+   const end=node('div',null,'end'),tools=node('div',null,'tools');
+   const link=node('a','PDF 第 '+p.page+' 页 ↗');link.href=pageLink(p.page);link.target='_blank';link.rel='noopener';
+   const n=p.cells.flat().filter(warn).length;
+   const info=[t.parts.length>1?'分表 '+(i+1)+'/'+t.parts.length:'',p.page!==t.caption_page?'表题在第 '+t.caption_page+' 页':'',n?n+' 处待核':''].filter(Boolean);
+   tools.append(link,node('span',info.join(' · ')));
+   const copy=node('button','复制表格');
+   copy.onclick=async()=>{
+    const lines=p.cells.map(row=>row.map(c=>c[0]+(warn(c)?' [待核]':'')).join('\t'));
+    lines.unshift(active.name+' · 表'+t.code+' '+t.title+' · PDF '+p.page+' · OCR 待核对');
+    try{await navigator.clipboard.writeText(lines.join('\n'));copy.textContent='已复制'}
+    catch{const range=document.createRange();range.selectNodeContents(table);const sel=getSelection();sel.removeAllRanges();sel.addRange(range);copy.textContent='已选中，请复制'}
+    setTimeout(()=>copy.textContent='复制表格',2400)
+   };
+   end.append(tools,copy);box.append(end);
+   const proof=node('details'),summary=node('summary','对照原表图片');
+   proof.append(summary);
+   proof.ontoggle=()=>{if(proof.open&&!proof.querySelector('img')){
+    const a=node('a'),img=node('img');a.href='images/'+p.key+'.png';a.target='_blank';a.rel='noopener';img.src=a.href;img.alt='表 '+t.code+' 原始图像';a.append(img);proof.append(a)
+   }};
+   box.append(proof);card.append(box)
+  }
+  area.append(card)
+ }
+}
+for(const code of ['Q235','DP600','6061-T6','TC4']){
+ const b=node('button',code);b.onclick=()=>{$('q').value=code;$('category').value='';search()};$('quick').append(b)
+}
+$('q').oninput=search;$('category').onchange=search;$('model').oninput=render;$('flagged').onchange=render;
+$('q').value=new URLSearchParams(location.search).get('grade')||'';
+search();
+if(!$('q').value)document.querySelector('.item.on')?.scrollIntoView({block:'center'});
+</script></body></html>

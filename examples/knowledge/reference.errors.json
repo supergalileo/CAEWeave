@@ -1,0 +1,31 @@
+{
+  "kind": "reference",
+  "id": "ref-optistruct-errors",
+  "revision": 1,
+  "scope": "public",
+  "title": "OptiStruct 灵敏度分析报错与排查",
+  "keywords": [
+    "OptiStruct",
+    "DSA",
+    "输入文件",
+    "求解器"
+  ],
+  "external_sharing": true,
+  "source": {
+    "root": "repo",
+    "path": "skills/biw-thickness-sensitivity/references/troubleshooting.md"
+  },
+  "passages": [
+    {
+      "chapter": "求解前（输入阶段）",
+      "keywords": [
+        "#2452",
+        "BEGIN BULK"
+      ],
+      "personal_summary": "生成新工况时应检查原模型是否已经包含工况头，避免重复写入 BEGIN BULK。",
+      "limitations": [
+        "报错处理需结合具体模型复核，不能跳过本次求解的质量检查。"
+      ]
+    }
+  ]
+}

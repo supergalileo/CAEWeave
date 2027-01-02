@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' file:; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>本地文献阅读 · CAEWeave</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font:14px/1.65 'Segoe UI','Microsoft YaHei',sans-serif;color:#193347;background:#f4f7f9}
+header,nav,.row,.controls{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header{background:#112e43;color:white;padding:15px 2.1vw}
+header b{font-size:18px;letter-spacing:-.4px}header b:before{content:"";display:inline-block;width:10px;height:10px;background:#62dfc1;margin-right:10px;transform:rotate(45deg)}
+header span{color:#b3cbd6;font-size:13px;border-left:1px solid #4b6475;padding-left:14px}
+h1{font-size:16px;font-weight:500;margin:0 auto 0 8px}h2{font-size:21px;line-height:1.5;margin:3px 0}
+main{display:grid;grid-template-columns:310px minmax(0,1fr);height:calc(100dvh - 60px);max-width:1960px;margin:auto}
+aside{background:white;border-right:1px solid #d7e2e9;display:flex;flex-direction:column;min-height:0;padding:20px 15px 0}
+input,select,a,button{font:inherit;border-radius:6px;color:inherit;background:white;border:1px solid #ccdbe3;padding:7px 11px}
+button,a{cursor:pointer;text-decoration:none}button:hover,a:hover{border-color:#13897b;color:#076b64}
+:focus-visible{outline:2px solid #168576;outline-offset:2px}
+button:disabled{color:#94a9b4;border-color:#d9e3e8;cursor:auto}
+input[type=search],select{width:100%;margin:0 0 10px}input[type=checkbox]{accent-color:#08796f}
+label{display:flex;align-items:center;gap:5px}#count{font-size:12px;color:#537085;margin-left:auto}
+#list{margin-top:14px;overflow:auto;min-height:0;padding-bottom:20px}
+#list button{display:block;width:100%;text-align:left;border:0;padding:10px 12px;margin-bottom:4px;overflow-wrap:anywhere}
+#list button[aria-current=true]{background:#e2f3ef;box-shadow:inset 3px 0 #0d8576;color:#06645b}
+#list button:hover{background:#eff7f6}#list small{display:block;color:#667e90;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#list strong{font-size:12px;font-weight:500;color:#886110;margin-left:10px}
+article{padding:20px 2vw;min-width:0;min-height:0;display:flex;flex-direction:column}
+header a,header a:hover{color:#cdefea;background:none;border:none;padding:0}
+nav{justify-content:space-between;margin-bottom:12px}.controls{gap:7px}.controls input{width:76px}
+.primary{background:#076e66;border-color:#076e66;color:white}.primary:hover{background:#085f59;color:white}
+.meta{color:#08766b;font-size:13px;font-weight:600}#notice{font-size:13px;margin:8px 0 14px;color:#6e5124;background:#fff7e4;padding:9px 13px;border-left:3px solid #c59134}
+.sheets{display:grid;grid-template-columns:1.05fr 1fr;gap:16px;min-height:0;flex:1}
+section{min-width:0;overflow:auto;border:1px solid #d8e2e9;background:white;border-radius:10px}
+section h3{font-weight:500;font-size:13px;position:sticky;top:0;color:#405e71;background:#f7fafc;border-bottom:1px solid #e2ebef;margin:0;padding:10px 16px}
+section h3 a{float:right;color:#08766b;padding:0;border:none;background:none}
+img{width:100%;display:block}pre{margin:0;padding:20px;line-height:1.95;white-space:pre-wrap;overflow-wrap:anywhere;font-family:inherit;font-size:15px}
+.warn{background:#fff0c7;text-decoration:underline dotted #c4953b;text-underline-offset:3px}
+#tables a{display:block;margin:0 15px 10px;color:#05665d;overflow-wrap:anywhere}mark{background:#b3ecdd}
+[hidden]{display:none!important}
+@media(max-width:980px){main{grid-template-columns:245px minmax(0,1fr)}.sheets{grid-template-columns:1fr;overflow:auto;display:block}section{overflow:visible;margin-bottom:12px}}
+@media(max-width:720px){main{height:auto;display:block}aside{padding:12px}#list{max-height:138px}article{padding:12px}.sheets{overflow:visible}h1{width:100%;margin:0}header{padding:12px;gap:6px}nav,.controls{gap:6px}button,a,input{padding:6px 9px}}
+</style></head>
+<body>
+<header><b>CAEWeave</b><span><a href="../../../index.html">阅读库</a> · V0.6</span><h1 id="book"></h1><a id="detail" hidden>本页复核 ↗</a></header>
+<main>
+<aside>
+<input id="q" type="search" placeholder="搜索正文、章节或表号" aria-label="搜索">
+<select id="chapters" aria-label="章节"><option value="">全部章节</option></select>
+<div class="row"><label><input id="review" type="checkbox">仅看需复核页</label><span id="count"></span></div>
+<div id="list"></div>
+</aside>
+<article>
+<nav><div class="controls"><button id="prev">上一页</button><input id="number" type="number" min="1" aria-label="跳到 PDF 页序"><span id="size"></span><button id="next">下一页</button></div>
+<div class="controls"><a href="README.md">目录</a><a id="md">本章 MD</a><a id="pdf" class="primary" target="_blank" rel="noopener">原书 PDF ↗</a></div></nav>
+<div id="meta" class="meta"></div><h2 id="heading"></h2>
+<div id="notice">未找到匹配页</div>
+<div class="sheets" id="sheets">
+<section id="left"><h3>识别与提取结果</h3><pre id="text"></pre><div id="tables"></div></section>
+<section id="right"><h3>原页图像 <a id="large" target="_blank" rel="noopener">放大 ↗</a></h3><img id="preview" alt="原页图像"></section>
+</div>
+</article></main>
+<script type="application/json" id="data">/*DATA*/</script>
+<script>
+'use strict';
+const $=id=>document.getElementById(id),book=JSON.parse($('data').textContent),pages=book.pages;
+const norm=s=>s.normalize('NFKC').toLowerCase().replace(/\s/g,'');
+const el=(name,text)=>{const node=document.createElement(name);node.textContent=text;return node};
+const idx=pages.map(p=>norm([p.heading,p.chapter,p.text,...p.tables.map(t=>'表'+t.code+t.title)].join(' ')));
+document.title=book.title+' · CAEWeave';$('book').textContent=book.title;
+$('size').textContent='/ '+pages.length;$('number').max=pages.length;
+for(const p of pages)if(p.chapter_start===p.number)$('chapters').append(new Option(p.chapter,p.number));
+let current=0,filtered=[],buttons=[];
+function show(i){
+ const p=filtered[i];current=i;
+ $('sheets').hidden=!p;$('heading').textContent=p?p.heading:'没有匹配页';
+ $('prev').disabled=i<=0;$('next').disabled=i>=filtered.length-1;
+ $('md').hidden=$('pdf').hidden=!p;
+ $('detail').hidden=!p||!book.review;
+ if(p&&book.review)$('detail').href='review/index.html#'+p.number;
+ $('meta').textContent='';$('number').value=p?p.number:'';
+ if(!p){$('notice').textContent='请调整左侧筛选条件。';return}
+ for(const b of buttons)b.setAttribute('aria-current',String(b===buttons[i]));
+ const b=buttons[i],list=$('list');
+ if(b.getBoundingClientRect().top<list.getBoundingClientRect().top||b.getBoundingClientRect().bottom>list.getBoundingClientRect().bottom)list.scrollTop+=b.getBoundingClientRect().top-list.getBoundingClientRect().top;
+ $('meta').textContent='PDF 第 '+p.number+' 页 · '+(p.method==='ocr'?'本机 OCR':p.method==='native'?'原始文字层':'无文字层');
+ $('md').href='chapters/'+String(p.chapter_start).padStart(5,'0')+'.md';
+ $('pdf').href=book.pdf+'#page='+p.number;
+ $('notice').textContent=p.method==='ocr'?'识别文字仅供检索。'+(p.low?'黄色标记为置信度低于 80% 的 '+p.low+' 行。':'')+'公式、单位及数字请核对原图。':'文字层可能缺少图中内容。公式与表格请对照原页，表格原图链接见文末。';
+ $('text').replaceChildren();
+ const q=$('q').value.trim().toLowerCase();
+ for(const [j,line] of (p.text||'未提取到可检索文字，请查原页。').split('\n').entries()){
+  const span=el('span',line),pos=q?line.toLowerCase().indexOf(q):-1;
+  if(pos>=0)span.replaceChildren(line.slice(0,pos),el('mark',line.slice(pos,pos+q.length)),line.slice(pos+q.length));
+  if(p.flagged.includes(j))span.className='warn';
+  $('text').append(span,'\n')
+ }
+ $('tables').replaceChildren();
+ for(const t of p.tables){const a=el('a','表 '+t.code+' · '+t.title+' ↗');a.href='../../../../materials/images/'+t.image;a.target='_blank';a.rel='noopener';$('tables').append(a)}
+ $('right').hidden=!p.preview;
+ $('sheets').style.gridTemplateColumns=p.preview?'':'1fr';
+ if(p.preview){$('preview').src=p.preview;$('large').href=p.preview}
+ $('left').scrollTop=$('right').scrollTop=$('sheets').scrollTop=0;
+}
+function search(n){
+ const q=norm($('q').value),ch=$('chapters').value;
+ filtered=pages.filter((p,i)=>(!ch||p.chapter_start===Number(ch))&&(!$('review').checked||p.review)&&idx[i].includes(q));
+ $('count').textContent=filtered.length+' / '+pages.length+' 页';
+ buttons=filtered.map((p,i)=>{
+  const b=el('button','第 '+p.number+' 页');
+  if(p.review)b.append(el('strong',p.low?p.low+' 行待核':'未读出文字'));
+  b.append(el('small',p.heading));b.onclick=()=>show(i);return b
+ });
+ $('list').replaceChildren(...buttons);$('list').scrollTop=0;
+ show(Math.max(0,filtered.findIndex(p=>p.number===n)));
+}
+$('prev').onclick=()=>show(current-1);$('next').onclick=()=>show(current+1);
+$('q').oninput=$('chapters').onchange=$('review').onchange=()=>search();
+$('number').onchange=()=>{const n=Number($('number').value);if(n>=1&&n<=pages.length&&Number.isInteger(n)){
+ $('q').value=$('chapters').value='';$('review').checked=false;search(n)}else show(current)};
+search(Number(location.hash.slice(1)));
+</script></body></html>

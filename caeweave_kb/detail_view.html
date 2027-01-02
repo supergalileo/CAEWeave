@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src 'self' file:; script-src 'unsafe-inline'">
+<title>公式与表格复核 · CAEWeave</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font:14px/1.65 'Segoe UI','Microsoft YaHei',sans-serif;background:#f3f6f8;color:#193347;display:flex;flex-direction:column;height:100dvh}
+header,nav,.stack,.line,.bar{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header{background:#112e43;color:white;padding:15px 2.1vw}header b{font-size:18px;letter-spacing:-.4px}
+header b:before{content:"";display:inline-block;width:10px;height:10px;background:#62dfc1;margin-right:10px;transform:rotate(45deg)}
+header span{border-left:1px solid #4b6475;padding-left:14px;color:#cdefea}a{color:#086b64;text-decoration:none}header a{color:#cdefea}
+a:hover{text-decoration:underline}h1{font-size:15px;font-weight:500;margin:0 auto 0 8px}
+main{min-height:0;flex:1;display:grid;grid-template-columns:345px minmax(0,1fr)}
+aside{background:white;display:flex;flex-direction:column;min-height:0;border-right:1px solid #dbe4eb;padding:18px 16px 0}
+nav{gap:4px;margin-bottom:14px;background:#eff4f6;padding:4px;border-radius:8px}
+input,select,button,.action{background:white;border-radius:6px;border:1px solid #ccdae3;font:inherit;color:inherit;padding:7px 11px;cursor:pointer}
+button:hover,.action:hover{border-color:#13897b;color:#076b64;text-decoration:none}
+button:disabled{color:#aab7c1;cursor:default}
+nav button{background:transparent;border:0;flex:1;white-space:nowrap;padding:7px 0;font-size:13px}
+nav button[aria-pressed=true],.primary{background:#086e66;color:white}
+.primary:hover{background:#085b55;color:white}input,select{width:100%;min-width:0}input{cursor:text}#page{width:95px;flex-shrink:0}
+.stack{flex-wrap:nowrap;gap:7px;margin-bottom:10px}.bar{font-size:13px;color:#607886;margin:10px 0}
+#count{margin-right:auto}.flat{color:#076e66;background:none;border:0;padding:4px}
+#list{overflow:auto;min-height:0;padding-bottom:20px}#list button{display:block;text-align:left;width:100%;border:0;padding:11px 12px;margin-bottom:4px;overflow-wrap:anywhere}
+#list button[aria-current=true]{background:#e2f3ef;box-shadow:inset 3px 0 #0d8576;color:#06645b}
+#list button:hover{background:#eff7f6}#list small{color:#687e8b;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;display:block}
+article{padding:20px 2.2vw;overflow:auto;min-width:0}.line{justify-content:space-between}h2{font-size:21px;margin:5px 0 12px;overflow-wrap:anywhere}
+#meta{font-size:13px;color:#08766b;font-weight:600;margin-top:16px}
+#notice{margin:10px 0 16px;background:#fff7e4;color:#6e5124;font-size:13px;padding:9px 13px;border-left:3px solid #c59134}
+section{background:white;border:1px solid #d8e2e9;border-radius:10px;margin-bottom:14px;overflow:hidden}
+h3{margin:0;font-size:13px;padding:10px 16px;background:#f7fafc;color:#405e71;border-bottom:1px solid #e2ebef;font-weight:500}
+h3 a,h3 button{float:right}h3 button{color:#076e66;padding:0;border:0;background:none}
+pre{padding:16px;margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font:15px/1.8 Consolas,'Microsoft YaHei',monospace}
+.media{padding:14px;text-align:center;overflow:auto}img,canvas{max-width:100%;vertical-align:middle}.math img{min-width:min(330px,92%);max-height:230px;object-fit:contain}
+.grid{max-height:340px}.grid img{width:100%;max-width:1200px}
+.scroll{overflow:auto;max-height:54vh}table{border-collapse:collapse;font-size:13px;min-width:100%}
+td{padding:8px 10px;border:1px solid #dfe8ed;min-width:68px;max-width:410px;overflow-wrap:anywhere;vertical-align:top}
+tr:first-child{background:#eef7f6;font-weight:600}td{white-space:pre-line}td.checked{background:#e1f4ed}td.warn{background:#fff0c7}p{margin:12px 0;color:#607886}
+td canvas{display:block;max-height:145px;max-width:min(320px,60vw);margin-top:5px}.note{padding:10px 16px;border-top:1px solid #dfe8ed;overflow-wrap:anywhere}.note pre{padding:3px 0;font-size:13px}
+[hidden]{display:none!important}:focus-visible{outline:2px solid #168576;outline-offset:2px}
+@media(max-width:850px){body{height:auto}main{display:block}aside{padding:12px}#list{max-height:145px}article{padding:14px}header{gap:8px;padding:12px}h1{margin:0;width:100%;order:3}.line{gap:6px}button,.action{padding:6px 8px}h2{font-size:18px}}
+</style></head>
+<body>
+<header><b>CAEWeave</b><span>复核 · V0.6</span><h1 id="title"></h1><a href="../../../../index.html">阅读库</a><a href="../index.html">整书阅读</a></header>
+<main><aside>
+<nav id="tabs" aria-label="类型"></nav>
+<div class="stack"><input type="search" id="q" placeholder="搜表号、公式或文字" aria-label="关键词"><input id="page" type="number" min="1" placeholder="页序" aria-label="PDF 页序"></div>
+<select id="filter" aria-label="筛选"></select>
+<div class="bar"><span id="count"></span><button id="clear" class="flat">清除筛选</button></div>
+<div id="list"></div>
+</aside><article id="panel">
+<div class="line"><div class="line"><button id="prev">上一项</button><button id="next">下一项</button><a id="source" class="action primary">对照原页 ↗</a></div>
+<div class="line"><a id="md" download>公式 MD ↓</a><a id="json" download>全部 JSON ↓</a></div></div>
+<div id="meta"></div><h2 id="heading"></h2><div id="notice"></div><div id="content"></div>
+</article></main>
+<script id="data" type="application/json">/*DATA*/</script>
+<script>
+'use strict';
+const $=id=>document.getElementById(id),book=JSON.parse($('data').textContent);
+const el=(tag,s)=>{const n=document.createElement(tag);if(s!==undefined)n.textContent=s;return n};
+const names={math:'公式',tables:'表格',votes:'低分行'};
+const votes={different:'另两套一致，原读数不同',split:'未形成一致读数',support:'一套支持原读数',same:'三套一致',unread:'均未读出'};
+const norm=s=>s.normalize('NFKC').toLowerCase().replace(/\s/g,'');
+$('title').textContent=book.title;document.title=book.title+' · 复核';
+$('json').href=book.assets+'/results.json';$('md').href=book.assets+'/equations.md';
+const types=Object.keys(names);
+let tab,visible=[],buttons=[],current=0;
+function status(t,r){
+ if(t==='votes')return r.status;
+ if(t==='tables')return r.source==='materials'?'materials':r.continued?'continued':'scan';
+ return r.review?(r.review.state||'checked'):r.issues.length?'flag':'pending';
+}
+const labels={math:{pending:'模型候选',flag:'解码异常',unresolved:'符号待核',source:'原式存疑',checked:'已对照'},tables:{scan:'扫描表格',continued:'跨页续表',materials:'已有材料表格'},votes};
+const reasons={confirmed:'确认原值',corrected:'修正',blank:'空白 · 已恢复网格',figure:'插图',source:'原式存疑',unresolved:'符号待核'};
+function name(t,r){
+ if(t==='math')return (r.label?'式 '+r.label:'未编号公式')+' · '+labels.math[status(t,r)];
+ if(t==='tables')return r.title;
+ return '第 '+r.line+' 行 · '+votes[r.status]
+}
+for(const t of types){
+ const b=el('button',names[t]+' '+book[t].length);b.id='tab-'+t;b.onclick=()=>switchTo(t);$('tabs').append(b)
+ for(const r of book[t]){
+  if(t==='tables')r.warnings=r.rows.flat().filter(c=>c.warn).length;
+  const content=t==='math'?[r.latex,r.review?.latex,r.review?.note]:t==='tables'?['表'+r.code,...r.rows.flat().map(c=>c.value),...(r.reviews||[]).map(e=>e.note)]:r.reads.map(c=>c.text);
+  r.search=norm([name(t,r),r.heading,...content].join(' '));
+ }
+}
+function switchTo(t){
+ tab=t;for(const k of types)$('tab-'+k).setAttribute('aria-pressed',String(t===k));
+ $('filter').replaceChildren(new Option('全部'+names[t],''));
+ if(t==='tables'){
+  const flagged=book.tables.filter(r=>r.warnings>0);
+  if(flagged.length)$('filter').append(new Option('含黄色格 · '+flagged.length+' 张 · '+flagged.reduce((n,r)=>n+r.warnings,0)+' 格','warnings'));
+  const reviewed=book.tables.filter(r=>r.reviews?.length);
+  if(reviewed.length)$('filter').append(new Option('已逐格对照 · '+reviewed.length+' 张 · '+reviewed.reduce((n,r)=>n+r.reviews.length,0)+' 格','reviewed'));
+ }
+ for(const [key,label] of Object.entries(labels[t])){
+  const n=book[t].filter(r=>status(t,r)===key).length;
+  if(n)$('filter').append(new Option(label+' · '+n,key))
+ }
+ search()
+}
+function block(title){
+ const s=el('section'),h=el('h3',title);s.append(h);$('content').append(s);return s
+}
+function reading(title,value){
+ const s=block(title),copy=el('button','复制');copy.disabled=!value;s.firstChild.append(copy);
+ const body=el('pre',value||'未读出');s.append(body);
+ copy.onclick=async()=>{try{await navigator.clipboard.writeText(value);copy.textContent='已复制'}
+ catch{const range=document.createRange();range.selectNodeContents(body);getSelection().removeAllRanges();getSelection().addRange(range);copy.textContent='请按 Ctrl+C'}}
+}
+function picture(r){
+ const s=block(tab==='votes'?'原行所在区域':'原图'),a=el('a','放大 ↗');a.href=r.image;a.target='_blank';a.rel='noopener';s.firstChild.append(a);
+ const box=el('div');box.className='media '+(tab==='math'?'math':tab==='tables'?'grid':'');s.append(box);
+ const img=new Image();img.alt='核对图像';
+ img.onerror=()=>{box.textContent='图像未加载，请点击对照原页。'};
+ if(tab!=='votes'){box.append(img)}
+ else{
+  img.onload=()=>{
+   const xs=r.box.map(p=>p[0]*img.width/r.raster[0]),ys=r.box.map(p=>p[1]*img.height/r.raster[1]);
+   const x=Math.max(0,Math.min(...xs)-16),y=Math.max(0,Math.min(...ys)-10);
+   const w=Math.min(img.width-x,Math.max(...xs)-x+16),h=Math.min(img.height-y,Math.max(...ys)-y+10);
+   const c=el('canvas');c.width=w*2;c.height=h*2;c.getContext('2d').drawImage(img,x,y,w,h,0,0,c.width,c.height);box.append(c)
+  }
+ }
+ img.src=r.image;return img
+}
+function figure(td,r,c,img){
+ const draw=()=>{
+  const [l,t,u,b]=c.box,canvas=el('canvas');
+  canvas.width=u-l;canvas.height=b-t;
+  canvas.getContext('2d').drawImage(img,l-r.box[0],t-r.box[1],u-l,b-t,0,0,u-l,b-t);
+  td.append(canvas)
+ };
+ if(img.complete&&img.naturalWidth)draw();else img.addEventListener('load',draw,{once:true})
+}
+function notes(r){
+ if(!r.reviews?.length)return;
+ const s=block('逐格对照 · 行列号对应原识别网格');
+ for(const e of r.reviews){
+  const d=el('div');d.className='note';
+  d.append(el('strong','第 '+e.row+' 行第 '+e.col+' 列 · '+reasons[e.state]+' · '+(e.by==='AI'?'AI':'用户')));
+  d.append(el('pre',(e.original||'未读出')+' → '+(e.value||'空白')),el('div',e.note));
+  if(e.normalized)d.append(el('pre','按定义推断，未采用为原文  '+e.normalized));
+  s.append(d)
+ }
+}
+function show(i){
+ current=i;const r=visible[i];$('panel').scrollTop=0;$('content').replaceChildren();$('meta').textContent='';
+ $('prev').disabled=i<=0;$('next').disabled=i>=visible.length-1;$('source').hidden=!r;
+ if(!r){$('heading').textContent='没有匹配项';$('notice').textContent='可切换类型或清除筛选，未提取的内容请查看整书原页。';return}
+ for(const b of buttons)b.setAttribute('aria-current',String(b===buttons[i]));
+ const b=buttons[i],list=$('list'),top=b.getBoundingClientRect().top-list.getBoundingClientRect().top;
+ if(top<0||top+b.offsetHeight>list.clientHeight)list.scrollTop+=top;
+ $('meta').textContent='PDF 第 '+r.page+' 页 · '+r.heading;$('heading').textContent=name(tab,r);
+ $('source').href='../index.html#'+r.page;const img=picture(r);
+ if(tab==='math'){
+  const doubt=['source','unresolved'].includes(status(tab,r));
+  $('notice').textContent=(r.review?.note||'')+(doubt?' 已按原图保留，请勿直接用于计算。':' LaTeX 仅供整理和检索。')+(r.issues.length?' 模型原始读数提示 · '+r.issues.join('、')+'。':'');
+  if(r.review)reading((r.review.by==='AI'?'AI':'用户')+' 对照原图的读数'+(doubt?' · 存疑':''),r.review.latex);
+  reading('模型原始 LaTeX',r.latex);
+ }else if(tab==='votes'){
+  $('notice').textContent='置信度来自各自模型，多个读数一致仍可能出错。原文和索引均已保留。';
+  for(const [j,c] of r.reads.entries())reading((j?'复读':'原读数')+' · '+c.model+' · '+(c.confidence*100).toFixed(1)+'%',c.text)
+ }else{
+  const doubts=(r.reviews||[]).filter(e=>['source','unresolved'].includes(e.state));
+  $('notice').textContent=(r.source==='materials'?'来自原有材料库，↖ 表示合并延续。':r.reviews?'本表对照了 '+r.reviews.length+' 个原标黄格。绿色表示已对照或恢复结构，黄色表示仍有疑点。':'按表格线与文字坐标恢复。')+(doubts.length?doubts.map(e=>e.note).join(' '):'空白不能视作零。');
+  const s=block('表格结构 · '+r.rows.length+' 行'+(r.warnings?' · '+r.warnings+' 格优先复核':'')),wrap=el('div'),table=el('table');
+  const header=r.rows[0]||[];
+  for(const row of r.rows){
+   const tr=el('tr');for(const c of row){
+    const td=el('td',c.state==='merged'?'↖':c.value);
+    if(c.warn)td.className='warn';else if(c.state==='reviewed'||c.original!==undefined)td.className='checked';
+    if(c.original!==undefined)td.title='模型原始读数 · '+(c.original||'未读出');
+    if(c.state==='figure')figure(td,r,c,img);
+    td.rowSpan=c.rowspan||1;
+    if(c.colspan)td.colSpan=c.colspan;
+    else if(c.box)td.colSpan=Math.max(1,header.filter(h=>h.box[0]>=c.box[0]&&h.box[2]<=c.box[2]).length);
+    tr.append(td)
+   }table.append(tr)
+  }
+  wrap.className='scroll';wrap.append(table);s.append(wrap);notes(r)
+ }
+}
+function search(){
+ const q=norm($('q').value),p=Number($('page').value),state=$('filter').value;
+ visible=book[tab].filter(r=>(!p||r.page===p)&&(!state||(state==='warnings'?r.warnings>0:state==='reviewed'?r.reviews?.length:status(tab,r)===state))&&r.search.includes(q));
+ $('count').textContent=visible.length+' / '+book[tab].length+' 项';
+ buttons=visible.map((r,i)=>{
+  const b=el('button','第 '+r.page+' 页 · '+(tab==='tables'?'表 '+r.code+(r.continued?'（续）':'')+(r.warnings?' · '+r.warnings+' 格待核':''):name(tab,r)));
+  b.append(el('small',tab==='votes'?r.reads[0].text:tab==='tables'?r.title:r.heading));b.onclick=()=>show(i);return b
+ });
+ $('list').replaceChildren(...buttons);$('list').scrollTop=0;show(0)
+}
+$('prev').onclick=()=>show(current-1);$('next').onclick=()=>show(current+1);
+$('clear').onclick=()=>{$('q').value=$('page').value=$('filter').value='';search()};
+$('q').oninput=$('page').oninput=$('filter').onchange=search;
+function openAnchor(){
+ const key=location.hash.slice(1),page=Number(key);
+ $('q').value='';$('page').value=page>0?page:'';
+ const hit=types.find(t=>book[t].some(r=>r.key===key));
+ switchTo(hit||types.find(t=>book[t].some(r=>!page||r.page===page))||'math');
+ if(hit)show(visible.findIndex(r=>r.key===key))
+}
+window.addEventListener('hashchange',openAnchor);openAnchor();
+</script></body></html>

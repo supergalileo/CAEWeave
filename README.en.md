@@ -31,7 +31,7 @@ for client configuration. Abaqus ODB validation is pending.
 
 | # | Capability | Status | What it actually is |
 |---|---|---|---|
-| 1 | **AI ↔ CAE integration** | shipped (ANSA and META) | Two independent MCP services expose 32 tools across 14 skills. |
+| 1 | **AI ↔ CAE integration** | shipped | ANSA, META and the optional knowledge service expose 22, 10 and 10 MCP tools respectively. |
 | 2 | **Pre-processing automation** | shipped | STEP assembly split & classification, mid-surfacing (with a second rescue pass), shell meshing driven by `.ansa_mpar` / `.ansa_qual`, bolts (2×RBE2 + CBAR), seam welds (4 representations), spot welds (ACM, per layer 2T/3T/4T/5T), adhesive (thickness = shell gap), rubber bushings (CBUSH) |
 | 3 | **Workflow automation** | shipped | directory batch with `_progress.jsonl` resume, chunking, parallel workers, four delivery tables + quality gates, failed parts kept out of the delivery folder |
 | 4 | **Model QC & verification** | shipped | `snapshot` / `diff` / `verify`, exported `.nas` read back and checked, connection deck gates, idempotent write ledger that separates "the API returned" from "the model changed" |
@@ -165,6 +165,32 @@ Installing as a package is also supported (`pip install .`, console scripts
 caeweave-doctor` works for the doctor. The wheel includes skills, tools and the API index.
 Use `caeweave-sync-skills --dest <agent-skill-folder>` to install skills, then
 `caeweave-sync-skills --check --dest <agent-skill-folder>` to detect drift.
+
+## Optional local knowledge base
+
+Run `python -m caeweave_kb init` to create a personal library under
+`~/CAE-Knowledge`. Place files in its category folders, then run
+`python -m caeweave_kb index` and `python -m caeweave_kb search "RBE2"`.
+The installed command is `caeweave-kb`. It locates DOCX paragraphs and table rows.
+Install `python -m pip install ".[knowledge]"` before indexing to enable PDF
+text extraction and offline related-passage search. Run `caeweave-kb text "BIW"`
+to locate passages and `caeweave-kb coverage --scans` to list image-only PDFs.
+The read-only stdio service `caeweave-kb-mcp` offers ten tools. Cards are
+private by default. With `mcp_catalog` enabled, set `mcp_text` to `locations`
+to return matching positions or `excerpts` to also share short extracts.
+V0.4 adds offline table OCR for a supported handbook edition. Install
+`.[materials]`, run `caeweave-kb materials-build BOOK_ID` and open
+`materials/index.html` to look up grades and compare readings with the original
+tables. `kb_material` returns source locations only.
+V0.5 adds CPU-only OCR and offline reading copies. Use `ocr-models` to install
+weights and `ocr-test BOOK_ID` to benchmark against the reviewed handbook.
+Only a passing model can run `ocr-scans`. Open `processed/index.html` for
+page search, source images and chapter Markdown. OCR never replaces reviewed
+material values or changes sharing permissions.
+V0.6 adds a separate review view for formula crops and LaTeX, ruled tables
+and three-model comparisons of low-confidence lines. Use `ocr-models --install latex`
+and `ocr-detail BOOK_ID` after creating a reading copy. Candidate readings stay local.
+See the [guide and public examples](docs/knowledge-base.md).
 
 ## The 22 ANSA tools
 

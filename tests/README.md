@@ -5,6 +5,12 @@ run casually; the rest start ANSA and consume a licence.
 
 | File | Starts ANSA | Duration | What it covers |
 |---|---|---|---|
+| `test_knowledge.py` | no | ~5 s | Local knowledge cards, file discovery, relocated roots, revision and hash checks, path boundaries, SQLite FTS5, Chinese and error-code searches, public fixtures |
+| `test_kb_mcp.py` | no | ~4 s | Ten knowledge tools over MCP stdio, visibility, scope restrictions, read-only files, index refresh, related queries and case comparison |
+| `test_kb_materials.py` | no | ~1 s | Grade matching, aliases, independent table sources, unit and sign checks, access revocation, merged cells and curve headers |
+| `test_kb_ocr.py` | no | ~2 s | Local model validation, benchmark thresholds, cache resume, OCR export, source changes, visibility and Windows publication. Install `.[materials]` for synthetic image tests |
+| `test_kb_details.py` | no | ~2 s | Equation crops, model verification, grid structure, continuation labels, votes and evidence isolation. Install `.[materials]` for image tests |
+| `test_kb_text.py` | no | ~1 s | DOCX paragraphs and tables, PDF text and scans, access levels and protected rebuilds. Install `.[knowledge]` to cover PDF and semantic queries |
 | `test_ledger.py` | no | <1 s | idempotency ledger, OUTCOME_UNKNOWN / PARTIAL / MCP_PRECONDITION classification, strict booleans, evidence formatting (47 checks) |
 | `test_checks.py` | no | <1 s | snapshot/diff/verify generated-script contract: parses, ends with an expression, 3D area formula, no stray `%` (25 checks) |
 | `test_doctor.py` | no | <1 s | install discovery (env / registry / PATH / roots / drive scan / config `ANSA_HOME`), version ordering, `mcp.json` entry validation, paste-ready snippet (20 checks) |

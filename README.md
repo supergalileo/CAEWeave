@@ -11,7 +11,7 @@
 [![Python](https://img.shields.io/badge/Python-3.10+-3776AB?style=flat-square&logo=python&logoColor=white)](pyproject.toml)
 [![ANSA](https://img.shields.io/badge/ANSA-24.1.2%20tested-087F8C?style=flat-square)](USAGE.md)
 [![OptiStruct](https://img.shields.io/badge/OptiStruct-SOL%20200-355C7D?style=flat-square)](skills/biw-thickness-sensitivity/SKILL.md)
-[![MCP](https://img.shields.io/badge/MCP-32%20tools-604ABD?style=flat-square)](ansa_mcp_server.py)
+[![MCP](https://img.shields.io/badge/MCP-42%20tools-604ABD?style=flat-square)](USAGE.md)
 [![License](https://img.shields.io/badge/License-MIT-239A75?style=flat-square)](LICENSE)
 [![Offline tests](https://github.com/supergalileo/CAEWeave/actions/workflows/offline-tests.yml/badge.svg)](https://github.com/supergalileo/CAEWeave/actions/workflows/offline-tests.yml)
 
@@ -59,6 +59,7 @@ CAEWeave 将 AI Agent 与 CAE 软件 API、工程脚本及质量检查流程结�
 | 能力 | 功能 | 当前状态 |
 | :--- | :--- | :--- |
 | **软件集成** | ANSA IAP 远程控制、MCP 工具、API 检索与环境诊断 | 已实现 |
+| **本地工程知识库** | 公式和表格复核、本机 OCR、扫描书分章阅读、按牌号查材料表、PDF 和 Word 正文检索、只读 MCP | [V0.6 使用说明](docs/knowledge-base.md) |
 | **前处理自动化** | STEP 拆件、分类、抽中面、厚度与材料赋值、壳网格、批量导出 | 已实现 |
 | **连接建模** | 螺栓、焊点、焊缝、胶粘、衬套 | 已实现 |
 | **工程质量检查** | 模型快照、实体差异、输入文件回读、属性与材料引用校验、失败隔离 | 已实现 |
@@ -251,6 +252,23 @@ python tools/run_offline_tests.py
 
 首条命令生成示例求解器输入文件并执行断言，第二条命令运行离线测试套件。该算例不提交实际求解，不生成虚构的灵敏度或优化结果。
 
+### 可选 · 体验本地工程知识库
+
+V0.6 在已有阅读副本上增加公式 LaTeX、扫描表格与跨页续表、低置信度行的多模型对照。使用 `ocr-detail` 生成[本地复核页](docs/knowledge-base.md#公式与表格复核)，保留原始模型读数和原图。
+
+V0.5 支持在本机 CPU 上比较 OCR 模型。先用已复核的材料手册运行 `ocr-test`，再用通过测试的模型运行 `ocr-scans`。打开个人库的 `processed/index.html` 可按章节或关键词查扫描书、核对原页并打开分章 Markdown。详见[本地 OCR 与扫描书阅读](docs/knowledge-base.md#本地-ocr-与扫描书阅读)。
+
+用三个公开样例在本地建立独立的演示库，无需启动 CAE 软件。在仓库根目录运行以下 PowerShell 命令。
+
+```powershell
+python -m caeweave_kb --root out/kb-demo init --repo .
+Get-ChildItem examples/knowledge/*.json | ForEach-Object { python -m caeweave_kb --root out/kb-demo import-card $_.FullName }
+python -m caeweave_kb --root out/kb-demo search "ERROR #2452"
+python -m caeweave_kb --root out/kb-demo search "副车架 扭转刚度"
+```
+
+示例卡只需导入一次。个人资料请另建库。安装 `python -m pip install ".[knowledge]"` 后可索引 PDF 文字层并检索相关段落。DOCX 可定位到段落和表格行。安装 `.[materials]` 后可单独识别指定手册的表格，按牌号检索并对照原图。`caeweave-kb-mcp` 提供 10 个只读工具，只返回显式授权的资料。详见[知识库配置、正文检索和 MCP 授权](docs/knowledge-base.md)。
+
 ### 3. 连接 ANSA 与 AI Agent
 
 运行环境诊断工具，确认 ANSA 安装位置及配置。
@@ -304,6 +322,8 @@ CAEWeave/
 ├── meta_bridge.py           # 远端控制协议/PNG 校验/窗口截图
 ├── meta_worker.py           # 运行在 META 内置 Python 的 worker
 ├── meta_doctor.py           # META 环境诊断
+├── caeweave_kb/             # 本地知识库、索引与授权目录
+├── kb_mcp_server.py         # 可选的知识库 MCP 服务（10 个只读工具）
 ├── skills/                  # 工程技能、脚本与参考文档
 ├── benchmarks/              # 合成模型与离线基准
 ├── tests/                   # 自动化测试

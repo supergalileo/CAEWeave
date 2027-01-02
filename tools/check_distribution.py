@@ -17,6 +17,17 @@ def main(path):
                     expected = "caeweave_assets/" + file.relative_to(ROOT).as_posix()
                     assert expected in names, expected
         for name in ("ansa_mcp_server.py", "ansa_doctor.py",
+                     "caeweave_kb/__main__.py", "caeweave_kb/library.py", "caeweave_kb/index.py",
+                     "caeweave_kb/catalog.py", "kb_mcp_server.py",
+                     "caeweave_kb/passages.py", "caeweave_kb/extract.py", "caeweave_kb/semantic.py",
+                     "caeweave_kb/materials.py", "caeweave_kb/handbook.py", "caeweave_kb/table_ocr.py",
+                     "caeweave_kb/readings.py", "caeweave_kb/calibration.py", "caeweave_kb/material_view.html",
+                     "caeweave_kb/reviews.py", "caeweave_kb/material_reviews.html",
+                     "caeweave_kb/ocr.py", "caeweave_kb/ocr_bench.py", "caeweave_kb/ocr_export.py",
+                     "caeweave_kb/scan.py", "caeweave_kb/processed.py", "caeweave_kb/ocr_view.html",
+                     "caeweave_kb/ocr_shelf.html",
+                     "caeweave_kb/detail_view.html", "caeweave_kb/details.py", "caeweave_kb/layout.py",
+                     "caeweave_kb/detail_extract.py", "caeweave_kb/crosscheck.py", "caeweave_kb/formula.py",
                      "meta_mcp_server.py", "meta_bridge.py", "meta_session.py",
                      "meta_worker.py", "meta_doctor.py",
                      "caeweave_assets/tools/sync_skills.py",
@@ -25,6 +36,8 @@ def main(path):
         entries = wheel.read(next(n for n in names if n.endswith(".dist-info/entry_points.txt"))).decode()
         assert "caeweave-meta = meta_mcp_server:main" in entries
         assert "caeweave-meta-doctor = meta_doctor:main" in entries
+        assert "caeweave-kb = caeweave_kb.__main__:main" in entries
+        assert "caeweave-kb-mcp = kb_mcp_server:main" in entries
         meta = next(name for name in names if name.endswith(".dist-info/METADATA"))
         metadata = BytesHeaderParser().parsebytes(wheel.read(meta))
         date = re.search(r"当前版本：(\d{4})-(\d{2})-(\d{2})",
